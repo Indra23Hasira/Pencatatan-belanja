@@ -364,6 +364,12 @@
 
     <!-- ---------- PENGATURAN ---------- -->
     <div id="tab-pengaturan" style="display:none;">
+      <div class="card" id="accountMigrationCard" style="display:none;margin-bottom:16px;border-color:var(--gold);">
+        <h2 class="section-title">📦 Pindahkan Data Lama ke Akun Ini (Sekali Klik)</h2>
+        <div class="helper" style="margin-bottom:14px;">Aplikasi ini sekarang memberi setiap akun datanya <strong>sendiri-sendiri</strong> (tidak lagi berbagi satu buku kas untuk semua orang yang login). Terdeteksi ada data lama yang belum jadi milik akun manapun — klik tombol ini supaya seluruh transaksi, pinjaman, kategori, dan pengaturan lama menjadi milik akun kamu yang sedang login sekarang.</div>
+        <button class="btn btn-primary" onclick="runAccountMigration()">Pindahkan Sekarang</button>
+        <div class="helper" id="accountMigrationStatus" style="margin-top:10px;"></div>
+      </div>
       <div class="grid g2">
         <div class="card">
           <h2 class="section-title">Kurs Mata Uang</h2>
@@ -669,6 +675,12 @@ const db = firebase.firestore();
    STATE
 ========================================================= */
 let currentUser = null;
+// Setiap akun punya data sendiri, tersimpan di bawah users/{uid}/...
+// Semua pembacaan & penulisan data HARUS lewat fungsi ini, bukan db.collection() langsung.
+function userCol(name){
+  if(!currentUser) throw new Error('Belum login');
+  return db.collection('users').doc(currentUser.uid).collection(name);
+}
 let transaksiData = [];   // {id, tanggal, bukti, kategori, deskripsi, jumlah, currency, jumlahIDR, metode}
 let pinjamanData = [];    // {id, nama, tanggalPinjam, jumlah, metode, status, tanggalBayar, metodeBayar, catatan}
 let kategoriData = [];    // {id, nama, color}
@@ -793,17 +805,18 @@ auth.onAuthStateChanged(user => {
    FIRESTORE LISTENERS (shared ledger — semua user login lihat data yang sama)
 ========================================================= */
 function attachListeners(){
+  checkAccountMigrationNeeded();
   const today = new Date().toISOString().slice(0,10);
   document.getElementById('trxTanggal').value = today;
   document.getElementById('pinjamTanggal').value = today;
   document.getElementById('bayarTanggal').value = today;
   document.getElementById('transferTanggal').value = today;
 
-  unsubs.push(db.collection('settings').doc('main').onSnapshot(doc => {
+  unsubs.push(userCol('settings').doc('main').onSnapshot(doc => {
     if(doc.exists){
       settings = Object.assign(settings, doc.data());
     } else {
-      db.collection('settings').doc('main').set(settings);
+      userCol('settings').doc('main').set(settings);
     }
     fillSettingsForm();
     renderDashboard();
@@ -811,14 +824,14 @@ function attachListeners(){
     renderPinjaman();
   }));
 
-  unsubs.push(db.collection('kategori').orderBy('nama').onSnapshot(snap => {
+  unsubs.push(userCol('kategori').orderBy('nama').onSnapshot(snap => {
     kategoriData = snap.docs.map(d => ({id:d.id, ...d.data()}));
     if(kategoriData.length === 0) seedKategori();
     renderKategoriUI();
     renderDashboard();
   }));
 
-  unsubs.push(db.collection('transaksi').orderBy('tanggal','desc').onSnapshot(snap => {
+  unsubs.push(userCol('transaksi').orderBy('tanggal','desc').onSnapshot(snap => {
     transaksiData = snap.docs.map(d => ({id:d.id, ...d.data()}));
 
     // Firestore hanya mengurutkan berdasarkan tanggal di server.
@@ -843,19 +856,19 @@ function attachListeners(){
     checkMigrationNeeded();
   }));
 
-  unsubs.push(db.collection('pinjaman').orderBy('tanggalPinjam','desc').onSnapshot(snap => {
+  unsubs.push(userCol('pinjaman').orderBy('tanggalPinjam','desc').onSnapshot(snap => {
     pinjamanData = snap.docs.map(d => ({id:d.id, ...d.data()}));
     renderPinjaman();
     renderDashboard();
     checkMigrationNeeded();
   }));
 
-  unsubs.push(db.collection('transfer').orderBy('tanggal','desc').onSnapshot(snap => {
+  unsubs.push(userCol('transfer').orderBy('tanggal','desc').onSnapshot(snap => {
     transferData = snap.docs.map(d => ({id:d.id, ...d.data()}));
     renderDashboard();
   }));
 
-  unsubs.push(db.collection('modalOverride').onSnapshot(snap => {
+  unsubs.push(userCol('modalOverride').onSnapshot(snap => {
     modalOverrideData = snap.docs.map(d => ({id:d.id, ...d.data()}));
     renderModalOverrideList();
     renderDashboard();
@@ -865,7 +878,7 @@ function attachListeners(){
 function seedKategori(){
   const defaults = ['Bahan Baku','Operasional','Gaji / Upah','Listrik & Air','Transportasi','Maintenance Alat','Lain-lain'];
   defaults.forEach((nama, i) => {
-    db.collection('kategori').add({ nama, color: KAT_PALETTE[i % KAT_PALETTE.length] });
+    userCol('kategori').add({ nama, color: KAT_PALETTE[i % KAT_PALETTE.length] });
   });
 }
 
@@ -1417,12 +1430,12 @@ function saveTrx(){
   }
 
   const promise = editingTrxId
-    ? db.collection('transaksi').doc(editingTrxId).update(payload)
-    : db.collection('transaksi').add(payload);
+    ? userCol('transaksi').doc(editingTrxId).update(payload)
+    : userCol('transaksi').add(payload);
   promise.then(closeTrxModal).catch(e => alert('Gagal simpan: '+e.message));
 }
 function deleteTrx(id){
-  if(confirm('Hapus transaksi ini?')) db.collection('transaksi').doc(id).delete();
+  if(confirm('Hapus transaksi ini?')) userCol('transaksi').doc(id).delete();
 }
 function fillTrxFilterKategori(){
   const sel = document.getElementById('trxFilterKategori');
@@ -1571,7 +1584,7 @@ async function confirmBulkDelete(){
     for(let i=0; i<bulkDelMatches.length; i += chunkSize){
       const chunk = bulkDelMatches.slice(i, i + chunkSize);
       const batch = db.batch();
-      chunk.forEach(t => batch.delete(db.collection('transaksi').doc(t.id)));
+      chunk.forEach(t => batch.delete(userCol('transaksi').doc(t.id)));
       await batch.commit();
       done += chunk.length;
       statusEl.textContent = `Menghapus… ${done}/${bulkDelMatches.length}`;
@@ -1620,11 +1633,11 @@ function savePinjam(){
     if(existing && (existing.pembayaran||[]).length > 0){
       if(!confirm('Pinjaman ini sudah punya riwayat pembayaran. Mengubah jumlah pokok bisa bikin status Lunas/Sisa tidak akurat lagi. Lanjutkan?')) return;
     }
-    db.collection('pinjaman').doc(editingPinjamId).update({
+    userCol('pinjaman').doc(editingPinjamId).update({
       nama, tanggalPinjam, currency, jumlah, jumlahIDR, metode: pinjamMetode, catatan
     }).then(closePinjamModal).catch(e => alert('Gagal simpan: '+e.message));
   } else {
-    db.collection('pinjaman').add({
+    userCol('pinjaman').add({
       nama, tanggalPinjam, currency, jumlah, jumlahIDR, metode: pinjamMetode, catatan, status: 'belum', pembayaran: []
     }).then(closePinjamModal).catch(e => alert('Gagal simpan: '+e.message));
   }
@@ -1681,13 +1694,13 @@ function confirmBayar(){
   }]);
   const totalIDR = Number(p.jumlahIDR != null ? p.jumlahIDR : p.jumlah) || 0;
   const newSisa = Math.max(0, totalIDR - pembayaranBaru.reduce((s,x)=>s+(Number(x.jumlahIDR != null ? x.jumlahIDR : x.jumlah)||0),0));
-  db.collection('pinjaman').doc(payingLoanId).update({
+  userCol('pinjaman').doc(payingLoanId).update({
     pembayaran: pembayaranBaru,
     status: newSisa <= 0 ? 'lunas' : 'sebagian'
   }).then(closeBayarModal).catch(e => alert('Gagal: '+e.message));
 }
 function deletePinjam(id){
-  if(confirm('Hapus catatan pinjaman ini?')) db.collection('pinjaman').doc(id).delete();
+  if(confirm('Hapus catatan pinjaman ini?')) userCol('pinjaman').doc(id).delete();
 }
 /* =========================================================
    TRANSFER CASH <-> SCAN
@@ -1720,12 +1733,12 @@ function saveTransfer(){
   const catatan = document.getElementById('transferCatatan').value.trim();
   if(!tanggal || !jumlah){ alert('Lengkapi tanggal dan jumlah.'); return; }
   const jumlahIDR = toIDR(jumlah, currency);
-  db.collection('transfer').add({
+  userCol('transfer').add({
     tanggal, currency, jumlah, jumlahIDR, arah: transferArah, catatan
   }).then(closeTransferModal).catch(e => alert('Gagal simpan: '+e.message));
 }
 function deleteTransfer(id){
-  if(confirm('Hapus catatan transfer ini?')) db.collection('transfer').doc(id).delete();
+  if(confirm('Hapus catatan transfer ini?')) userCol('transfer').doc(id).delete();
 }
 function renderTransferHistory(period){
   document.getElementById('transferPeriodTag').textContent = '· ' + period.label;
@@ -1795,12 +1808,72 @@ function fillSettingsForm(){
   document.getElementById('setSecondaryCurrency').value = settings.secondaryCurrency || 'IDR';
 }
 function saveKurs(){
-  db.collection('settings').doc('main').set({
+  userCol('settings').doc('main').set({
     kursUsdKhr: Number(document.getElementById('setKursUsdKhr').value)||0,
     kursKhrIdr: Number(document.getElementById('setKursKhrIdr').value)||0,
     kursUsdIdr: Number(document.getElementById('setKursUsdIdr').value)||0,
     secondaryCurrency: document.getElementById('setSecondaryCurrency').value,
   }, {merge:true}).then(()=>alert('Kurs disimpan.'));
+}
+
+/* =========================================================
+   MIGRASI DATA LAMA (SHARED) -> DATA PER AKUN
+   Aplikasi ini dulunya satu buku kas untuk semua orang yang login
+   (data di collection top-level: transaksi, pinjaman, kategori, dst).
+   Sekarang tiap akun punya data sendiri di users/{uid}/....
+   Fungsi ini menyalin data lama itu jadi milik akun yang sedang login.
+========================================================= */
+async function checkAccountMigrationNeeded(){
+  const card = document.getElementById('accountMigrationCard');
+  if(!card || !currentUser) return;
+  try {
+    const [oldTrx, myTrx] = await Promise.all([
+      db.collection('transaksi').limit(1).get(),
+      userCol('transaksi').limit(1).get()
+    ]);
+    card.style.display = (!oldTrx.empty && myTrx.empty) ? 'block' : 'none';
+  } catch(e){
+    // Kalau rules lama sudah tidak mengizinkan akses top-level collection, anggap tidak perlu migrasi.
+    card.style.display = 'none';
+  }
+}
+async function copyCollection(oldName, newName){
+  const snap = await db.collection(oldName).get();
+  const docs = snap.docs;
+  for(let i=0; i<docs.length; i += 400){
+    const chunk = docs.slice(i, i+400);
+    const batch = db.batch();
+    chunk.forEach(d => batch.set(userCol(newName).doc(d.id), d.data()));
+    await batch.commit();
+  }
+  return docs.length;
+}
+async function runAccountMigration(){
+  if(!confirm('Pindahkan semua data lama (transaksi, pinjaman, kategori, pengaturan, transfer, modal periode) menjadi milik akun yang sedang login ini? Data lama yang dibagikan sebelumnya tidak akan terhapus, cuma disalin.')) return;
+  const statusEl = document.getElementById('accountMigrationStatus');
+  try {
+    statusEl.textContent = 'Menyalin transaksi...';
+    const nTrx = await copyCollection('transaksi', 'transaksi');
+    statusEl.textContent = 'Menyalin pinjaman...';
+    const nPinjam = await copyCollection('pinjaman', 'pinjaman');
+    statusEl.textContent = 'Menyalin kategori...';
+    const nKat = await copyCollection('kategori', 'kategori');
+    statusEl.textContent = 'Menyalin transfer...';
+    const nTransfer = await copyCollection('transfer', 'transfer');
+    statusEl.textContent = 'Menyalin modal per periode...';
+    const nModal = await copyCollection('modalOverride', 'modalOverride');
+    statusEl.textContent = 'Menyalin pengaturan...';
+    const oldSettings = await db.collection('settings').doc('main').get();
+    if(oldSettings.exists){
+      await userCol('settings').doc('main').set(oldSettings.data());
+    }
+    statusEl.textContent = `✓ Selesai! ${nTrx} transaksi, ${nPinjam} pinjaman, ${nKat} kategori, ${nTransfer} transfer, ${nModal} modal periode dipindahkan ke akun ini.`;
+    document.getElementById('accountMigrationCard').style.display = 'none';
+    alert('Migrasi berhasil! Data lama sekarang jadi milik akun ini.');
+  } catch(e){
+    statusEl.textContent = '';
+    alert('Gagal migrasi: ' + e.message + '\n\nKemungkinan Firestore Rules belum diupdate untuk struktur data per-akun yang baru.');
+  }
 }
 
 /* =========================================================
@@ -1844,7 +1917,7 @@ function saveModalOverride(){
   const cashUsd = Number(document.getElementById('overrideCashUsd').value) || 0;
   const scanUsd = Number(document.getElementById('overrideScanUsd').value) || 0;
   if(!periodKey){ alert('Pilih periode dulu.'); return; }
-  db.collection('modalOverride').doc(periodKey).set({ cashUsd, scanUsd })
+  userCol('modalOverride').doc(periodKey).set({ cashUsd, scanUsd })
     .then(() => {
       alert('Modal untuk periode ini disimpan.');
       showOverridePeriodHint();
@@ -1853,7 +1926,7 @@ function saveModalOverride(){
 }
 function deleteModalOverride(periodKey){
   if(confirm('Hapus isian modal periode ' + periodKey + '? Periode ini akan otomatis memakai nilai dari periode sebelumnya lagi.')){
-    db.collection('modalOverride').doc(periodKey).delete().then(showOverridePeriodHint);
+    userCol('modalOverride').doc(periodKey).delete().then(showOverridePeriodHint);
   }
 }
 function renderModalOverrideList(){
@@ -1900,8 +1973,8 @@ function checkMigrationNeeded(){
 function runOneTimeMigration(){
   if(!confirm('Migrasikan data lama? Ini akan mengisi modal periode Feb 2026 dan Jul 2026 sesuai aturan lama, supaya riwayat sebelumnya tetap sama.')) return;
   Promise.all([
-    db.collection('modalOverride').doc('2026-02').set({ cashUsd: 1000, scanUsd: 0 }),
-    db.collection('modalOverride').doc('2026-07').set({ cashUsd: 400, scanUsd: 600 })
+    userCol('modalOverride').doc('2026-02').set({ cashUsd: 1000, scanUsd: 0 }),
+    userCol('modalOverride').doc('2026-07').set({ cashUsd: 400, scanUsd: 600 })
   ]).then(() => {
     alert('Migrasi berhasil. Riwayat periode lama tetap sama seperti sebelumnya.');
   }).catch(e => alert('Gagal migrasi: ' + e.message));
@@ -1929,10 +2002,10 @@ function addKategori(){
   const nama = input.value.trim();
   if(!nama) return;
   const color = KAT_PALETTE[kategoriData.length % KAT_PALETTE.length];
-  db.collection('kategori').add({ nama, color }).then(()=>{ input.value=''; });
+  userCol('kategori').add({ nama, color }).then(()=>{ input.value=''; });
 }
 function deleteKategori(id){
-  if(confirm('Hapus kategori ini?')) db.collection('kategori').doc(id).delete();
+  if(confirm('Hapus kategori ini?')) userCol('kategori').doc(id).delete();
 }
 
 /* =========================================================
@@ -1963,7 +2036,7 @@ async function bulkConvertCurrency(){
       const batch = db.batch();
       chunk.forEach(t => {
         const newJumlahIDR = toIDR(t.jumlah, targetCurrency);
-        batch.update(db.collection('transaksi').doc(t.id), {
+        batch.update(userCol('transaksi').doc(t.id), {
           currency: targetCurrency,
           jumlahIDR: newJumlahIDR
         });
@@ -2007,7 +2080,7 @@ async function importTransaksiJSON(){
   const missing = neededNames.filter(n => !existingNames.has(n));
   for(let i=0; i<missing.length; i++){
     const color = KAT_PALETTE[(kategoriData.length + i) % KAT_PALETTE.length];
-    await db.collection('kategori').add({ nama: missing[i], color });
+    await userCol('kategori').add({ nama: missing[i], color });
   }
 
   // Tulis transaksi dalam batch (maks 400 per batch demi aman di bawah limit Firestore)
@@ -2019,7 +2092,7 @@ async function importTransaksiJSON(){
       const chunk = records.slice(i, i + chunkSize);
       const batch = db.batch();
       chunk.forEach(r => {
-        const ref = db.collection('transaksi').doc();
+        const ref = userCol('transaksi').doc();
         batch.set(ref, {
           tanggal: r.tanggal,
           bukti: r.bukti || '',
