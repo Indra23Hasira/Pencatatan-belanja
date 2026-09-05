@@ -783,8 +783,25 @@ function confirmSetPassword(){
   }
 }
 
+let lastUid = null;
 auth.onAuthStateChanged(user => {
   if(user){
+    if(lastUid !== user.uid){
+      // Ganti akun (mis. daftar akun baru tanpa logout dulu) — matikan
+      // semua listener & bersihkan data lama SEBELUM pasang listener akun baru,
+      // supaya data akun sebelumnya tidak nyangkut/bercampur.
+      unsubs.forEach(u => u());
+      unsubs = [];
+      transaksiData = [];
+      pinjamanData = [];
+      kategoriData = [];
+      transferData = [];
+      modalOverrideData = [];
+      lastUid = user.uid;
+      renderTransaksi();
+      renderPinjaman();
+      renderDashboard();
+    }
     currentUser = user;
     document.getElementById('authScreen').style.display = 'none';
     document.getElementById('appShell').style.display = 'block';
@@ -793,16 +810,22 @@ auth.onAuthStateChanged(user => {
     document.getElementById('btnSetPassword').textContent = hasPassword ? '🔑 Ubah Kata Sandi' : '🔑 Atur Kata Sandi';
     attachListeners();
   } else {
+    lastUid = null;
     currentUser = null;
     unsubs.forEach(u => u());
     unsubs = [];
+    transaksiData = [];
+    pinjamanData = [];
+    kategoriData = [];
+    transferData = [];
+    modalOverrideData = [];
     document.getElementById('authScreen').style.display = 'flex';
     document.getElementById('appShell').style.display = 'none';
   }
 });
 
 /* =========================================================
-   FIRESTORE LISTENERS (shared ledger — semua user login lihat data yang sama)
+   FIRESTORE LISTENERS (data milik akun yang sedang login saja)
 ========================================================= */
 function attachListeners(){
   checkAccountMigrationNeeded();
