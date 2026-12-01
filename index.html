@@ -252,7 +252,7 @@
   <div class="tabs">
     <button class="tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">Dashboard</button>
     <button class="tab-btn" data-tab="transaksi" onclick="switchTab('transaksi')">Transaksi</button>
-    <button class="tab-btn" data-tab="pinjaman" onclick="switchTab('pinjaman')">Pinjaman / Cashbon</button>
+    <button class="tab-btn" data-tab="pinjaman" id="tabBtnPinjaman" onclick="switchTab('pinjaman')">Pinjaman / Cashbon</button>
     <button class="tab-btn" data-tab="alokasi" id="tabBtnAlokasi" style="display:none;" onclick="switchTab('alokasi')">Alokasi</button>
     <button class="tab-btn" data-tab="pengaturan" onclick="switchTab('pengaturan')">Pengaturan</button>
   </div>
@@ -281,7 +281,7 @@
         </div>
       </div>
 
-      <div class="grid g4" style="margin-bottom:16px;">
+      <div class="grid g4" id="dashStatGrid" style="margin-bottom:16px;">
         <div class="card">
           <div class="stat-label">Saldo Cash</div>
           <div class="stat-value" id="statSaldoCash">Rp 0</div>
@@ -298,7 +298,7 @@
           <div class="stat-sub" id="statPengeluaranSub">—</div>
           <div class="stat-sub" id="statPengeluaranBreakdown" style="margin-top:4px;font-family:'IBM Plex Mono',monospace;"></div>
         </div>
-        <div class="card">
+        <div class="card" id="cardPiutang">
           <div class="stat-label">Piutang Belum Dibayar</div>
           <div class="stat-value" id="statPiutang">Rp 0</div>
           <div class="stat-sub" id="statPiutangSub">dari pinjaman tim</div>
@@ -442,6 +442,15 @@
           <div class="helper" style="margin-bottom:14px;">Kartu ini cuma muncul sekali. Sebelumnya modal periode diatur otomatis lewat aturan global (Modal $1000, Cash $400 / Scan $600 mulai 21 Jul 2026). Sekarang tiap periode diatur manual satu-satu di kartu "Modal per Periode" — klik tombol ini supaya riwayat periode lama (Feb–Jul 2026) tetap tercatat persis seperti sebelumnya, tidak berubah.</div>
           <button class="btn btn-primary" onclick="runOneTimeMigration()">Migrasikan Sekarang</button>
         </div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h2 class="section-title">Fitur Pinjaman / Cashbon</h2>
+        <div class="helper" style="margin-bottom:10px;">Nyalakan kalau akun ini mencatat pinjaman / cashbon tim — tab <strong>Pinjaman / Cashbon</strong> dan kartu <strong>Piutang</strong> di Dashboard akan muncul. Matikan untuk akun pribadi yang tidak ada cashbon. Data pinjaman tidak dihapus walau fitur dimatikan.</div>
+        <label style="display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;">
+          <input type="checkbox" id="setFiturCashbon" onchange="saveFiturCashbon()" style="width:18px;height:18px;">
+          Pakai pinjaman / cashbon di akun ini
+        </label>
       </div>
 
       <div class="card" style="margin-top:16px;">
@@ -756,7 +765,7 @@ let transaksiData = [];   // {id, tanggal, bukti, kategori, deskripsi, jumlah, c
 let pinjamanData = [];    // {id, nama, tanggalPinjam, jumlah, metode, status, tanggalBayar, metodeBayar, catatan}
 let kategoriData = [];    // {id, nama, color}
 let modalOverrideData = []; // [{id: periodKey e.g. '2026-08', cashUsd, scanUsd}]
-const DEFAULT_SETTINGS = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21, fiturAlokasi: false };
+const DEFAULT_SETTINGS = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21, fiturAlokasi: false, fiturCashbon: true };
 let settings = Object.assign({}, DEFAULT_SETTINGS);
 let alokasiData = [];     // {id: kategoriId, kategori: nama, jumlah, currency}
 let alokPeriodOffset = 0;
@@ -999,6 +1008,7 @@ function seedKategori(){
 ========================================================= */
 function switchTab(tab){
   if(tab === 'alokasi' && !settings.fiturAlokasi) tab = 'dashboard';
+  if(tab === 'pinjaman' && settings.fiturCashbon === false) tab = 'dashboard';
   ['dashboard','transaksi','pinjaman','alokasi','pengaturan'].forEach(t => {
     document.getElementById('tab-'+t).style.display = (t===tab) ? 'block' : 'none';
   });
@@ -1338,7 +1348,7 @@ function renderDashboard(){
   document.getElementById('statPengeluaran').textContent =
     fmtCurrency(totalKeluar);
   document.getElementById('statPengeluaranSub').textContent =
-    trxThisPeriod.length + ' transaksi + pinjaman periode';
+    trxThisPeriod.length + (settings.fiturCashbon === false ? ' transaksi periode' : ' transaksi + pinjaman periode');
 
   // =========================================================
   // PIUTANG PERIODE
@@ -1925,6 +1935,8 @@ function fillSettingsForm(){
   document.getElementById('setKursKhrIdr').value = settings.kursKhrIdr;
   document.getElementById('setKursUsdIdr').value = settings.kursUsdIdr;
   document.getElementById('setSecondaryCurrency').value = settings.secondaryCurrency || 'IDR';
+  const fc = document.getElementById('setFiturCashbon');
+  if(fc) fc.checked = settings.fiturCashbon !== false;
   const fa = document.getElementById('setFiturAlokasi');
   if(fa) fa.checked = !!settings.fiturAlokasi;
   const tmp = document.getElementById('setTanggalMulaiPeriode');
@@ -2021,7 +2033,31 @@ async function runAccountMigration(){
 /* =========================================================
    ALOKASI ANGGARAN (opsional per akun)
 ========================================================= */
+function applyFiturCashbon(){
+  const on = settings.fiturCashbon !== false;
+  const btn = document.getElementById('tabBtnPinjaman');
+  if(btn) btn.style.display = on ? '' : 'none';
+  const card = document.getElementById('cardPiutang');
+  if(card) card.style.display = on ? '' : 'none';
+  const grid = document.getElementById('dashStatGrid');
+  if(grid){ grid.classList.toggle('g4', on); grid.classList.toggle('g3', !on); }
+  const tabEl = document.getElementById('tab-pinjaman');
+  if(!on && tabEl && tabEl.style.display !== 'none') switchTab('dashboard');
+}
+function saveFiturCashbon(){
+  const box = document.getElementById('setFiturCashbon');
+  const on = box.checked;
+  if(!currentUser) return;
+  if(!on){
+    const aktif = pinjamanData.filter(p => loanSisaDashboard(p) > 0).length;
+    if(aktif > 0 && !confirm('Masih ada ' + aktif + ' pinjaman belum lunas di akun ini. Tetap sembunyikan menu Cashbon?\n(Data tidak dihapus dan tetap dihitung di saldo.)')){
+      box.checked = true; return;
+    }
+  }
+  userCol('settings').doc('main').set({ fiturCashbon: on }, {merge:true});
+}
 function applyFiturAlokasi(){
+  applyFiturCashbon();
   const on = !!settings.fiturAlokasi;
   const btn = document.getElementById('tabBtnAlokasi');
   if(btn) btn.style.display = on ? '' : 'none';
