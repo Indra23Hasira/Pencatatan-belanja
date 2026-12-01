@@ -173,6 +173,19 @@
 
   .kat-chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:4px 10px;border-radius:20px;background:var(--paper);border:1px solid var(--line);}
   .kat-dot{width:8px;height:8px;border-radius:50%;flex:none;}
+  /* ---- Alokasi ---- */
+  .alok-row{padding:12px 0;border-bottom:1px solid var(--line);}
+  .alok-row:last-child{border-bottom:none;}
+  .alok-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font-size:13.5px;}
+  .alok-name{display:flex;align-items:center;gap:8px;font-weight:600;}
+  .alok-nums{font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--ink-soft);text-align:right;}
+  .alok-bar{height:12px;background:var(--paper);border:1px solid var(--line);border-radius:7px;overflow:hidden;}
+  .alok-fill{height:100%;border-radius:7px;transition:width .3s ease;}
+  .alok-foot{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-soft);margin-top:5px;}
+  .alok-over{color:var(--rust);font-weight:600;}
+  .alok-edit-row{display:grid;grid-template-columns:1fr 150px 110px;gap:10px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13.5px;}
+  .alok-edit-row input,.alok-edit-row select{padding:8px 10px;border:1px solid var(--line);border-radius:7px;width:100%;}
+  @media (max-width:600px){ .alok-edit-row{grid-template-columns:1fr 1fr;} .alok-edit-row .alok-name{grid-column:1 / -1;} }
 
   .cash-dot{color:var(--ledger-green);}
   .scan-dot{color:var(--gold);}
@@ -240,6 +253,7 @@
     <button class="tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">Dashboard</button>
     <button class="tab-btn" data-tab="transaksi" onclick="switchTab('transaksi')">Transaksi</button>
     <button class="tab-btn" data-tab="pinjaman" onclick="switchTab('pinjaman')">Pinjaman / Cashbon</button>
+    <button class="tab-btn" data-tab="alokasi" id="tabBtnAlokasi" style="display:none;" onclick="switchTab('alokasi')">Alokasi</button>
     <button class="tab-btn" data-tab="pengaturan" onclick="switchTab('pengaturan')">Pengaturan</button>
   </div>
 
@@ -362,6 +376,43 @@
       </div>
     </div>
 
+    <!-- ---------- ALOKASI ---------- -->
+    <div id="tab-alokasi" style="display:none;">
+      <div class="toolbar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
+        <h2 class="section-title" style="margin:0;">Alokasi Anggaran <span class="n" id="alokPeriodTag"></span></h2>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <select id="alokSummaryCurrency" onchange="renderAlokasi()" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;">
+            <option value="IDR">Total dalam Rp IDR</option>
+            <option value="USD">Total dalam $ USD</option>
+            <option value="KHR">Total dalam ៛ Riel</option>
+          </select>
+          <div class="period-nav">
+            <button onclick="shiftAlokPeriod(-1)">‹</button>
+            <div class="period-label" id="alokPeriodLabel">—</div>
+            <button onclick="shiftAlokPeriod(1)">›</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid g3" style="margin-bottom:16px;">
+        <div class="card"><div class="stat-label">Total Alokasi</div><div class="stat-value" id="alokTotal">—</div><div class="stat-sub" id="alokTotalSub"></div></div>
+        <div class="card"><div class="stat-label">Sudah Terpakai</div><div class="stat-value" id="alokTerpakai">—</div><div class="stat-sub" id="alokTerpakaiSub"></div></div>
+        <div class="card"><div class="stat-label">Sisa Alokasi</div><div class="stat-value" id="alokSisa">—</div><div class="stat-sub" id="alokSisaSub"></div></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <h2 class="section-title">Pemakaian per Kategori</h2>
+        <div id="alokBars"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title">Atur Alokasi Bulanan</h2>
+        <div class="helper" style="margin-bottom:10px;">Isi jatah per kategori untuk tiap periode. Kosongkan / isi 0 kalau kategori itu tidak dialokasikan. Nilai ini berlaku untuk semua periode sampai diubah lagi. Kategori baru bisa ditambah di tab Pengaturan.</div>
+        <div id="alokEditList"></div>
+        <button class="btn btn-primary" style="margin-top:14px;" onclick="saveAlokasi()">Simpan Alokasi</button>
+      </div>
+    </div>
+
     <!-- ---------- PENGATURAN ---------- -->
     <div id="tab-pengaturan" style="display:none;">
       <div class="card" id="accountMigrationCard" style="display:none;margin-bottom:16px;border-color:var(--gold);">
@@ -391,6 +442,15 @@
           <div class="helper" style="margin-bottom:14px;">Kartu ini cuma muncul sekali. Sebelumnya modal periode diatur otomatis lewat aturan global (Modal $1000, Cash $400 / Scan $600 mulai 21 Jul 2026). Sekarang tiap periode diatur manual satu-satu di kartu "Modal per Periode" — klik tombol ini supaya riwayat periode lama (Feb–Jul 2026) tetap tercatat persis seperti sebelumnya, tidak berubah.</div>
           <button class="btn btn-primary" onclick="runOneTimeMigration()">Migrasikan Sekarang</button>
         </div>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
+        <h2 class="section-title">Fitur Alokasi Anggaran</h2>
+        <div class="helper" style="margin-bottom:10px;">Nyalakan kalau akun ini dipakai untuk mengatur jatah belanja bulanan per kategori (mis. Protein Rp 1.500.000/bulan) — akan muncul tab <strong>Alokasi</strong> dengan grafik pemakaiannya. Matikan kalau akun ini cuma untuk mencatat saja. Setting ini khusus untuk akun yang sedang login; data alokasi tidak hilang walau fitur dimatikan.</div>
+        <label style="display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;">
+          <input type="checkbox" id="setFiturAlokasi" onchange="saveFiturAlokasi()" style="width:18px;height:18px;">
+          Pakai alokasi anggaran di akun ini
+        </label>
       </div>
 
       <div class="card" style="margin-top:16px;">
@@ -696,7 +756,10 @@ let transaksiData = [];   // {id, tanggal, bukti, kategori, deskripsi, jumlah, c
 let pinjamanData = [];    // {id, nama, tanggalPinjam, jumlah, metode, status, tanggalBayar, metodeBayar, catatan}
 let kategoriData = [];    // {id, nama, color}
 let modalOverrideData = []; // [{id: periodKey e.g. '2026-08', cashUsd, scanUsd}]
-let settings = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21 };
+const DEFAULT_SETTINGS = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21, fiturAlokasi: false };
+let settings = Object.assign({}, DEFAULT_SETTINGS);
+let alokasiData = [];     // {id: kategoriId, kategori: nama, jumlah, currency}
+let alokPeriodOffset = 0;
 let unsubs = [];
 let chartKategori = null;
 let dashPeriodOffset = 0; // 0 = current period, -1 previous, +1 next
@@ -808,6 +871,9 @@ auth.onAuthStateChanged(user => {
       kategoriData = [];
       transferData = [];
       modalOverrideData = [];
+      alokasiData = [];
+      settings = Object.assign({}, DEFAULT_SETTINGS);
+      applyFiturAlokasi();
       lastUid = user.uid;
       renderTransaksi();
       renderPinjaman();
@@ -830,6 +896,9 @@ auth.onAuthStateChanged(user => {
     kategoriData = [];
     transferData = [];
     modalOverrideData = [];
+    alokasiData = [];
+    settings = Object.assign({}, DEFAULT_SETTINGS);
+    applyFiturAlokasi();
     document.getElementById('authScreen').style.display = 'flex';
     document.getElementById('appShell').style.display = 'none';
   }
@@ -848,14 +917,16 @@ function attachListeners(){
 
   unsubs.push(userCol('settings').doc('main').onSnapshot(doc => {
     if(doc.exists){
-      settings = Object.assign(settings, doc.data());
+      settings = Object.assign({}, DEFAULT_SETTINGS, doc.data());
     } else {
       userCol('settings').doc('main').set(settings);
     }
     fillSettingsForm();
+    applyFiturAlokasi();
     renderDashboard();
     renderTransaksi();
     renderPinjaman();
+    renderAlokasi();
   }));
 
   unsubs.push(userCol('kategori').orderBy('nama').onSnapshot(snap => {
@@ -863,6 +934,7 @@ function attachListeners(){
     if(kategoriData.length === 0) seedKategori();
     renderKategoriUI();
     renderDashboard();
+    renderAlokasi();
   }));
 
   unsubs.push(userCol('transaksi').orderBy('tanggal','desc').onSnapshot(snap => {
@@ -887,6 +959,7 @@ function attachListeners(){
 
     renderTransaksi();
     renderDashboard();
+    renderAlokasi();
     checkMigrationNeeded();
   }));
 
@@ -900,6 +973,11 @@ function attachListeners(){
   unsubs.push(userCol('transfer').orderBy('tanggal','desc').onSnapshot(snap => {
     transferData = snap.docs.map(d => ({id:d.id, ...d.data()}));
     renderDashboard();
+  }));
+
+  unsubs.push(userCol('alokasi').onSnapshot(snap => {
+    alokasiData = snap.docs.map(d => ({id:d.id, ...d.data()}));
+    renderAlokasi();
   }));
 
   unsubs.push(userCol('modalOverride').onSnapshot(snap => {
@@ -920,10 +998,12 @@ function seedKategori(){
    TABS
 ========================================================= */
 function switchTab(tab){
-  ['dashboard','transaksi','pinjaman','pengaturan'].forEach(t => {
+  if(tab === 'alokasi' && !settings.fiturAlokasi) tab = 'dashboard';
+  ['dashboard','transaksi','pinjaman','alokasi','pengaturan'].forEach(t => {
     document.getElementById('tab-'+t).style.display = (t===tab) ? 'block' : 'none';
   });
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  if(tab === 'alokasi') renderAlokasi();
   if(tab === 'pengaturan'){
     fillOverridePeriodSelect();
     renderModalOverrideList();
@@ -1845,6 +1925,8 @@ function fillSettingsForm(){
   document.getElementById('setKursKhrIdr').value = settings.kursKhrIdr;
   document.getElementById('setKursUsdIdr').value = settings.kursUsdIdr;
   document.getElementById('setSecondaryCurrency').value = settings.secondaryCurrency || 'IDR';
+  const fa = document.getElementById('setFiturAlokasi');
+  if(fa) fa.checked = !!settings.fiturAlokasi;
   const tmp = document.getElementById('setTanggalMulaiPeriode');
   if(tmp && document.activeElement !== tmp) tmp.value = getStartDay();
   previewPeriodeSetting();
@@ -1933,6 +2015,154 @@ async function runAccountMigration(){
   } catch(e){
     statusEl.textContent = '';
     alert('Gagal migrasi: ' + e.message + '\n\nKemungkinan Firestore Rules belum diupdate untuk struktur data per-akun yang baru.');
+  }
+}
+
+/* =========================================================
+   ALOKASI ANGGARAN (opsional per akun)
+========================================================= */
+function applyFiturAlokasi(){
+  const on = !!settings.fiturAlokasi;
+  const btn = document.getElementById('tabBtnAlokasi');
+  if(btn) btn.style.display = on ? '' : 'none';
+  const tabEl = document.getElementById('tab-alokasi');
+  if(!on && tabEl && tabEl.style.display !== 'none') switchTab('dashboard');
+}
+function saveFiturAlokasi(){
+  const on = document.getElementById('setFiturAlokasi').checked;
+  if(!currentUser) return;
+  userCol('settings').doc('main').set({ fiturAlokasi: on }, {merge:true});
+}
+function shiftAlokPeriod(delta){ alokPeriodOffset += delta; renderAlokasi(); }
+function fmtIn(amount, cur){
+  amount = Number(amount) || 0;
+  if(cur === 'USD') return '$ ' + amount.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+  if(cur === 'KHR') return '៛ ' + Math.round(amount).toLocaleString('id-ID');
+  return fmtIDR(amount);
+}
+function escHtml(str){
+  return String(str == null ? '' : str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function alokasiForKategori(k){
+  return alokasiData.find(a => a.id === k.id) || alokasiData.find(a => a.kategori === k.nama) || null;
+}
+function renderAlokasi(){
+  const barsEl = document.getElementById('alokBars');
+  if(!barsEl || !settings.fiturAlokasi) return;
+  const period = periodeFromOffset(alokPeriodOffset);
+  document.getElementById('alokPeriodLabel').textContent = 'Periode ' + period.label;
+  document.getElementById('alokPeriodTag').textContent = '· ' + periodRangeLabel();
+  const sumCur = document.getElementById('alokSummaryCurrency').value || 'IDR';
+
+  // Pemakaian per kategori pada periode ini (pinjaman tidak termasuk)
+  const trxPeriod = transaksiData.filter(t => inRange(t.tanggal, period.start, period.end));
+  const usedIn = (namaKat, cur) => trxPeriod
+    .filter(t => (t.kategori || 'Lain-lain') === namaKat)
+    .reduce((sum, t) => { const o = getOriginalValue(t); return sum + convertAmount(o.amount, o.currency, cur); }, 0);
+
+  let totAlok = 0, totUsed = 0, nAlok = 0, nOver = 0;
+  const rows = [];
+  const unallocated = [];
+  kategoriData.forEach(k => {
+    const a = alokasiForKategori(k);
+    const jumlah = a ? Number(a.jumlah) || 0 : 0;
+    if(jumlah > 0){
+      const cur = a.currency || 'IDR';
+      const used = usedIn(k.nama, cur);
+      const pct = used / jumlah * 100;
+      totAlok += convertAmount(jumlah, cur, sumCur);
+      totUsed += convertAmount(used, cur, sumCur);
+      nAlok++;
+      if(used > jumlah) nOver++;
+      const color = pct > 100 ? 'var(--rust)' : (pct >= 80 ? 'var(--gold)' : 'var(--ledger-green)');
+      const sisa = jumlah - used;
+      rows.push(`<div class="alok-row">
+        <div class="alok-head">
+          <div class="alok-name"><span class="kat-dot" style="background:${k.color}"></span>${escHtml(k.nama)}</div>
+          <div class="alok-nums">${fmtIn(used, cur)} / ${fmtIn(jumlah, cur)}</div>
+        </div>
+        <div class="alok-bar"><div class="alok-fill" style="width:${Math.min(100, pct).toFixed(1)}%;background:${color};"></div></div>
+        <div class="alok-foot">
+          <span class="${pct > 100 ? 'alok-over' : ''}">${Math.round(pct)}% terpakai</span>
+          <span class="${sisa < 0 ? 'alok-over' : ''}">${sisa < 0 ? 'Lebih ' + fmtIn(-sisa, cur) : 'Sisa ' + fmtIn(sisa, cur)}</span>
+        </div>
+      </div>`);
+    } else {
+      const usedSum = usedIn(k.nama, sumCur);
+      if(usedSum > 0) unallocated.push({k, used: usedSum});
+    }
+  });
+  // Transaksi dengan kategori yang sudah dihapus
+  const knownNames = new Set(kategoriData.map(k => k.nama));
+  const orphan = {};
+  trxPeriod.forEach(t => {
+    const n = t.kategori || 'Lain-lain';
+    if(!knownNames.has(n)){ const o = getOriginalValue(t); orphan[n] = (orphan[n]||0) + convertAmount(o.amount, o.currency, sumCur); }
+  });
+  Object.keys(orphan).forEach(n => unallocated.push({k:{nama:n, color:'#999'}, used: orphan[n]}));
+
+  let html = rows.length ? rows.join('') :
+    '<div class="empty-state" style="padding:16px;"><div class="glyph">🎯</div>Belum ada alokasi. Isi jatah per kategori di kartu "Atur Alokasi Bulanan" di bawah.</div>';
+  if(unallocated.length){
+    html += `<div style="margin-top:14px;font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Belanja tanpa alokasi</div>` +
+      unallocated.map(u => `<div class="alok-head" style="padding:6px 0;border-bottom:1px dashed var(--line);margin:0;">
+        <div class="alok-name" style="font-weight:500;"><span class="kat-dot" style="background:${u.k.color}"></span>${escHtml(u.k.nama)}</div>
+        <div class="alok-nums">${fmtIn(u.used, sumCur)}</div></div>`).join('');
+  }
+  barsEl.innerHTML = html;
+
+  const sisaTot = totAlok - totUsed;
+  document.getElementById('alokTotal').textContent = fmtIn(totAlok, sumCur);
+  document.getElementById('alokTotalSub').textContent = nAlok + ' kategori dialokasikan';
+  document.getElementById('alokTerpakai').textContent = fmtIn(totUsed, sumCur);
+  document.getElementById('alokTerpakaiSub').textContent = totAlok ? Math.round(totUsed / totAlok * 100) + '% dari total alokasi' : '—';
+  const sisaEl = document.getElementById('alokSisa');
+  sisaEl.textContent = (sisaTot < 0 ? '− ' : '') + fmtIn(Math.abs(sisaTot), sumCur);
+  sisaEl.style.color = sisaTot < 0 ? 'var(--rust)' : '';
+  document.getElementById('alokSisaSub').innerHTML = nOver ? `<span class="alok-over">⚠ ${nOver} kategori melebihi alokasi</span>` : 'Semua kategori masih dalam jatah';
+
+  renderAlokasiEditList();
+}
+function renderAlokasiEditList(){
+  const box = document.getElementById('alokEditList');
+  if(!box) return;
+  // Jangan timpa isian yang sedang diketik
+  if(box.contains(document.activeElement)) return;
+  const defCur = settings.secondaryCurrency || 'IDR';
+  box.innerHTML = kategoriData.length ? kategoriData.map(k => {
+    const a = alokasiForKategori(k);
+    const cur = a ? (a.currency || 'IDR') : defCur;
+    const val = a && Number(a.jumlah) > 0 ? a.jumlah : '';
+    return `<div class="alok-edit-row" data-kat-id="${k.id}" data-kat-nama="${escHtml(k.nama)}">
+      <div class="alok-name"><span class="kat-dot" style="background:${k.color}"></span>${escHtml(k.nama)}</div>
+      <input type="number" min="0" step="any" class="alok-jumlah" placeholder="Tanpa alokasi" value="${val}">
+      <select class="alok-cur">
+        <option value="IDR" ${cur==='IDR'?'selected':''}>Rp IDR</option>
+        <option value="USD" ${cur==='USD'?'selected':''}>$ USD</option>
+        <option value="KHR" ${cur==='KHR'?'selected':''}>៛ Riel</option>
+      </select>
+    </div>`;
+  }).join('') : '<div class="helper">Belum ada kategori. Tambah dulu di tab Pengaturan.</div>';
+}
+async function saveAlokasi(){
+  if(!currentUser) return;
+  const rows = document.querySelectorAll('#alokEditList .alok-edit-row');
+  const batch = db.batch();
+  rows.forEach(r => {
+    const id = r.dataset.katId;
+    const jumlah = Number(r.querySelector('.alok-jumlah').value) || 0;
+    const currency = r.querySelector('.alok-cur').value;
+    const ref = userCol('alokasi').doc(id);
+    if(jumlah > 0) batch.set(ref, { kategori: r.dataset.katNama, jumlah, currency });
+    else if(alokasiData.some(a => a.id === id)) batch.delete(ref);
+  });
+  try {
+    await batch.commit();
+    if(document.activeElement) document.activeElement.blur();
+    renderAlokasi();
+    alert('Alokasi disimpan.');
+  } catch(e){
+    alert('Gagal menyimpan alokasi: ' + e.message);
   }
 }
 
