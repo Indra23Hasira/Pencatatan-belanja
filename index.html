@@ -381,7 +381,7 @@
       <div class="toolbar" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
         <h2 class="section-title" style="margin:0;">Alokasi Anggaran <span class="n" id="alokPeriodTag"></span></h2>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-          <select id="alokSummaryCurrency" onchange="renderAlokasi()" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;">
+          <select id="alokSummaryCurrency" onchange="saveAlokCurrency()" style="padding:7px 10px;border:1px solid var(--line);border-radius:7px;">
             <option value="IDR">Total dalam Rp IDR</option>
             <option value="USD">Total dalam $ USD</option>
             <option value="KHR">Total dalam ៛ Riel</option>
@@ -765,7 +765,7 @@ let transaksiData = [];   // {id, tanggal, bukti, kategori, deskripsi, jumlah, c
 let pinjamanData = [];    // {id, nama, tanggalPinjam, jumlah, metode, status, tanggalBayar, metodeBayar, catatan}
 let kategoriData = [];    // {id, nama, color}
 let modalOverrideData = []; // [{id: periodKey e.g. '2026-08', cashUsd, scanUsd}]
-const DEFAULT_SETTINGS = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21, fiturAlokasi: false, fiturCashbon: true };
+const DEFAULT_SETTINGS = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21, fiturAlokasi: false, fiturCashbon: true, dashCurrency: 'IDR', alokCurrency: 'IDR' };
 let settings = Object.assign({}, DEFAULT_SETTINGS);
 let alokasiData = [];     // {id: kategoriId, kategori: nama, jumlah, currency}
 let alokPeriodOffset = 0;
@@ -1178,12 +1178,36 @@ function loanPeriodOutstandingValue(p){
     dashDisplayCurrency
   );
 }
-function setDashCurrency(cur){
+const VALID_CUR = ['IDR','USD','KHR'];
+function paintDashCurrency(cur){
   dashDisplayCurrency = cur;
   document.querySelectorAll('#currencyToggle .toggle-opt').forEach(b => {
     b.classList.toggle('active-cash', b.dataset.cur === cur);
   });
+}
+// Dipanggil dari tombol toggle Dashboard: pilihan disimpan ke setting akun
+// supaya tidak balik ke IDR setelah refresh / di perangkat lain.
+function setDashCurrency(cur){
+  paintDashCurrency(cur);
   renderDashboard();
+  if(currentUser && settings.dashCurrency !== cur){
+    settings.dashCurrency = cur;
+    userCol('settings').doc('main').set({ dashCurrency: cur }, {merge:true});
+  }
+}
+function saveAlokCurrency(){
+  const cur = document.getElementById('alokSummaryCurrency').value;
+  renderAlokasi();
+  if(currentUser && settings.alokCurrency !== cur){
+    settings.alokCurrency = cur;
+    userCol('settings').doc('main').set({ alokCurrency: cur }, {merge:true});
+  }
+}
+// Terapkan mata uang tersimpan dari setting akun (tanpa render — pemanggil yang render).
+function applySavedCurrencies(){
+  paintDashCurrency(VALID_CUR.includes(settings.dashCurrency) ? settings.dashCurrency : 'IDR');
+  const sel = document.getElementById('alokSummaryCurrency');
+  if(sel) sel.value = VALID_CUR.includes(settings.alokCurrency) ? settings.alokCurrency : 'IDR';
 }
 // Konversi langsung antar pasangan mata uang (IDR/USD/KHR).
 // Untuk pasangan USD<->KHR pakai kurs langsung (kursUsdKhr), bukan muter lewat IDR.
@@ -2057,6 +2081,7 @@ function saveFiturCashbon(){
   userCol('settings').doc('main').set({ fiturCashbon: on }, {merge:true});
 }
 function applyFiturAlokasi(){
+  applySavedCurrencies();
   applyFiturCashbon();
   const on = !!settings.fiturAlokasi;
   const btn = document.getElementById('tabBtnAlokasi');
