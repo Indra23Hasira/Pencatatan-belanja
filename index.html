@@ -394,6 +394,17 @@
       </div>
 
       <div class="card" style="margin-top:16px;">
+        <h2 class="section-title">Tanggal Periode</h2>
+        <div class="helper" style="margin-bottom:10px;">Atur tanggal mulai periode tiap bulan. Contoh: isi <strong>21</strong> → periode 21–20; isi <strong>1</strong> → periode 1–akhir bulan. Nama periode mengikuti bulan tanggal mulai. Pilih 1–28 supaya berlaku di semua bulan.</div>
+        <div class="grid g3">
+          <div class="field"><label>Tanggal Mulai Periode</label><input type="number" id="setTanggalMulaiPeriode" min="1" max="28" step="1" placeholder="cth. 21" oninput="previewPeriodeSetting()"></div>
+          <div class="field"><label>Periode Jadi</label><input type="text" id="setPeriodePreview" disabled></div>
+        </div>
+        <div class="helper" style="margin-bottom:10px;">⚠ Mengubah tanggal ini akan menghitung ulang semua periode (termasuk periode lama) dengan batas tanggal yang baru. Modal per periode yang sudah diisi tetap menempel ke nama bulannya.</div>
+        <button class="btn btn-primary" onclick="savePeriodeSetting()">Simpan Tanggal Periode</button>
+      </div>
+
+      <div class="card" style="margin-top:16px;">
         <h2 class="section-title">Modal per Periode</h2>
         <div class="helper" style="margin-bottom:10px;">Setiap periode diatur modalnya di sini satu-satu. Kalau suatu periode belum diisi, sistem otomatis memakai nilai dari periode terakhir yang pernah diisi (jadi tidak tiba-tiba jadi $0) — tinggal isi ulang di sini kalau periode itu ternyata beda.</div>
         <div class="grid g3">
@@ -454,7 +465,7 @@
     </div>
 
   </div>
-  <footer class="app-footer">Buku Kas · Periode berjalan tanggal 21 – 20 setiap bulan</footer>
+  <footer class="app-footer" id="appFooterPeriode">Buku Kas · Periode berjalan tanggal 21 – 20 setiap bulan</footer>
 </div>
 
 <!-- ================= MODAL: TRANSAKSI ================= -->
@@ -685,7 +696,7 @@ let transaksiData = [];   // {id, tanggal, bukti, kategori, deskripsi, jumlah, c
 let pinjamanData = [];    // {id, nama, tanggalPinjam, jumlah, metode, status, tanggalBayar, metodeBayar, catatan}
 let kategoriData = [];    // {id, nama, color}
 let modalOverrideData = []; // [{id: periodKey e.g. '2026-08', cashUsd, scanUsd}]
-let settings = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR" };
+let settings = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21 };
 let unsubs = [];
 let chartKategori = null;
 let dashPeriodOffset = 0; // 0 = current period, -1 previous, +1 next
@@ -1110,34 +1121,37 @@ function fmtSecondary(amountOriginal, fromCurrency){
   if(targetCur === 'KHR') return '៛ ' + Math.round(converted).toLocaleString('id-ID');
   return fmtIDR(converted);
 }
-// Periode berjalan tanggal 21 - 20. Nama periode = bulan tanggal mulai (21).
+// Tanggal mulai periode bisa diatur di Pengaturan (default 21 → periode 21–20).
+// Nama periode = bulan tempat tanggal mulai berada. Dibatasi 1–28 supaya aman di semua bulan.
+function getStartDay(){
+  const n = parseInt(settings.tanggalMulaiPeriode, 10);
+  return (n >= 1 && n <= 28) ? n : 21;
+}
+function periodRangeLabel(){
+  const sd = getStartDay();
+  return sd === 1 ? '1–akhir bulan' : sd + '–' + (sd - 1);
+}
+const PERIOD_MONTH_NAMES = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+function buildPeriode(year, month){
+  // month boleh di luar 0–11, Date akan menormalkan
+  const sd = getStartDay();
+  const start = new Date(year, month, sd);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, sd - 1); // sd=1 → hari terakhir bulan start
+  const key = start.getFullYear() + '-' + String(start.getMonth()+1).padStart(2,'0');
+  const label = PERIOD_MONTH_NAMES[start.getMonth()] + ' ' + start.getFullYear();
+  return { key, label, start, end };
+}
 function getPeriode(dateStr){
   const d = new Date(dateStr + 'T00:00:00');
-  let periodStartMonth = d.getMonth(); // 0-indexed
-  let periodStartYear = d.getFullYear();
-  if(d.getDate() < 21){
-    periodStartMonth -= 1;
-    if(periodStartMonth < 0){ periodStartMonth = 11; periodStartYear -= 1; }
-  }
-  const start = new Date(periodStartYear, periodStartMonth, 21);
-  const end = new Date(periodStartYear, periodStartMonth + 1, 20);
-  const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-  const key = periodStartYear + '-' + String(periodStartMonth+1).padStart(2,'0');
-  const label = monthNames[periodStartMonth] + ' ' + periodStartYear;
-  return { key, label, start, end };
+  let m = d.getMonth();
+  if(d.getDate() < getStartDay()) m -= 1;
+  return buildPeriode(d.getFullYear(), m);
 }
 function periodeFromOffset(offset){
   const now = new Date();
-  const base = getPeriode(now.toISOString().slice(0,10));
-  const m = base.start.getMonth() + offset;
-  const y = base.start.getFullYear() + Math.floor(m/12 >= 0 ? m/12 : (m-11)/12);
-  const normMonth = ((m % 12) + 12) % 12;
-  const start = new Date(base.start.getFullYear(), base.start.getMonth() + offset, 21);
-  const end = new Date(start.getFullYear(), start.getMonth() + 1, 20);
-  const monthNames = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-  const key = start.getFullYear() + '-' + String(start.getMonth()+1).padStart(2,'0');
-  const label = monthNames[start.getMonth()] + ' ' + start.getFullYear();
-  return { key, label, start, end };
+  let m = now.getMonth();
+  if(now.getDate() < getStartDay()) m -= 1;
+  return buildPeriode(now.getFullYear(), m + offset);
 }
 function inRange(dateStr, start, end){
   const d = new Date(dateStr + 'T00:00:00');
@@ -1152,7 +1166,9 @@ function shiftDashPeriod(delta){ dashPeriodOffset += delta; renderDashboard(); }
 function renderDashboard(){
   const period = periodeFromOffset(dashPeriodOffset);
   document.getElementById('dashPeriodLabel').textContent = 'Periode ' + period.label;
-  document.getElementById('dashPeriodTag').textContent = '· 21–20';
+  document.getElementById('dashPeriodTag').textContent = '· ' + periodRangeLabel();
+  const footerEl = document.getElementById('appFooterPeriode');
+  if(footerEl) footerEl.textContent = 'Buku Kas · Periode berjalan tanggal ' + periodRangeLabel() + ' setiap bulan';
 
   // =========================================================
   // SALDO CASH / SCAN
@@ -1829,6 +1845,27 @@ function fillSettingsForm(){
   document.getElementById('setKursKhrIdr').value = settings.kursKhrIdr;
   document.getElementById('setKursUsdIdr').value = settings.kursUsdIdr;
   document.getElementById('setSecondaryCurrency').value = settings.secondaryCurrency || 'IDR';
+  const tmp = document.getElementById('setTanggalMulaiPeriode');
+  if(tmp && document.activeElement !== tmp) tmp.value = getStartDay();
+  previewPeriodeSetting();
+  if(typeof fillOverridePeriodSelect === 'function') fillOverridePeriodSelect();
+}
+function previewPeriodeSetting(){
+  const inp = document.getElementById('setTanggalMulaiPeriode');
+  const out = document.getElementById('setPeriodePreview');
+  if(!inp || !out) return;
+  const n = parseInt(inp.value, 10);
+  if(!(n >= 1 && n <= 28)){ out.value = 'Isi angka 1–28'; return; }
+  out.value = n === 1 ? 'Tanggal 1 – akhir bulan' : 'Tanggal ' + n + ' – ' + (n - 1) + ' bulan berikutnya';
+}
+function savePeriodeSetting(){
+  const n = parseInt(document.getElementById('setTanggalMulaiPeriode').value, 10);
+  if(!(n >= 1 && n <= 28)){ alert('Tanggal mulai periode harus angka 1–28.'); return; }
+  if(n === getStartDay()){ alert('Tanggal periode tidak berubah.'); return; }
+  const lbl = n === 1 ? '1 – akhir bulan' : n + ' – ' + (n - 1);
+  if(!confirm('Ubah periode jadi tanggal ' + lbl + '?\nSemua ringkasan periode akan dihitung ulang dengan batas tanggal baru.')) return;
+  userCol('settings').doc('main').set({ tanggalMulaiPeriode: n }, {merge:true})
+    .then(()=>alert('Tanggal periode disimpan: ' + lbl + '.'));
 }
 function saveKurs(){
   userCol('settings').doc('main').set({
