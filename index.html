@@ -406,10 +406,14 @@
       </div>
 
       <div class="card">
-        <h2 class="section-title">Atur Alokasi Bulanan</h2>
-        <div class="helper" style="margin-bottom:10px;">Isi jatah per kategori untuk tiap periode. Kosongkan / isi 0 kalau kategori itu tidak dialokasikan. Nilai ini berlaku untuk semua periode sampai diubah lagi. Kategori baru bisa ditambah di tab Pengaturan.</div>
+        <h2 class="section-title">Atur Alokasi <span class="n" id="alokEditPeriodTag"></span></h2>
+        <div class="helper" style="margin-bottom:6px;">Alokasi disimpan <strong>per periode</strong> (periode yang sedang dipilih di atas), jadi mengubah budget bulan ini tidak mengubah hasil evaluasi bulan-bulan sebelumnya. Kalau suatu periode belum diatur, otomatis memakai alokasi periode terakhir yang pernah diatur. Kosongkan / isi 0 kalau kategori tidak dialokasikan.</div>
+        <div class="helper" id="alokSourceHint" style="margin-bottom:10px;font-weight:600;"></div>
         <div id="alokEditList"></div>
-        <button class="btn btn-primary" style="margin-top:14px;" onclick="saveAlokasi()">Simpan Alokasi</button>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+          <button class="btn btn-primary" onclick="saveAlokasi()">Simpan Alokasi Periode Ini</button>
+          <button class="btn btn-outline" id="alokResetBtn" style="display:none;" onclick="resetAlokasiPeriode()">Hapus Pengaturan Khusus Periode Ini</button>
+        </div>
       </div>
     </div>
 
@@ -767,7 +771,8 @@ let kategoriData = [];    // {id, nama, color}
 let modalOverrideData = []; // [{id: periodKey e.g. '2026-08', cashUsd, scanUsd}]
 const DEFAULT_SETTINGS = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21, fiturAlokasi: false, fiturCashbon: true, dashCurrency: 'IDR', alokCurrency: 'IDR' };
 let settings = Object.assign({}, DEFAULT_SETTINGS);
-let alokasiData = [];     // {id: kategoriId, kategori: nama, jumlah, currency}
+let alokasiData = [];     // LAMA (global): dipakai sebagai dasar kalau belum ada alokasi per periode
+let alokasiPeriodeData = []; // {id: periodKey e.g. '2026-12', items: {kategoriId: {kategori, jumlah, currency}}}
 let alokPeriodOffset = 0;
 let unsubs = [];
 let chartKategori = null;
@@ -881,6 +886,7 @@ auth.onAuthStateChanged(user => {
       transferData = [];
       modalOverrideData = [];
       alokasiData = [];
+      alokasiPeriodeData = [];
       settings = Object.assign({}, DEFAULT_SETTINGS);
       applyFiturAlokasi();
       lastUid = user.uid;
@@ -906,6 +912,7 @@ auth.onAuthStateChanged(user => {
     transferData = [];
     modalOverrideData = [];
     alokasiData = [];
+    alokasiPeriodeData = [];
     settings = Object.assign({}, DEFAULT_SETTINGS);
     applyFiturAlokasi();
     document.getElementById('authScreen').style.display = 'flex';
@@ -986,6 +993,11 @@ function attachListeners(){
 
   unsubs.push(userCol('alokasi').onSnapshot(snap => {
     alokasiData = snap.docs.map(d => ({id:d.id, ...d.data()}));
+    renderAlokasi();
+  }));
+
+  unsubs.push(userCol('alokasiPeriode').onSnapshot(snap => {
+    alokasiPeriodeData = snap.docs.map(d => ({id:d.id, ...d.data()}));
     renderAlokasi();
   }));
 
@@ -2104,8 +2116,25 @@ function fmtIn(amount, cur){
 function escHtml(str){
   return String(str == null ? '' : str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function alokasiForKategori(k){
-  return alokasiData.find(a => a.id === k.id) || alokasiData.find(a => a.kategori === k.nama) || null;
+// Alokasi yang berlaku untuk sebuah periode:
+// 1) diatur khusus periode itu, 2) kalau belum, periode terakhir sebelumnya yang diatur,
+// 3) kalau belum ada sama sekali, alokasi lama (global) sebagai dasar.
+function getAlokasiSet(periodKey){
+  const exact = alokasiPeriodeData.find(a => a.id === periodKey);
+  if(exact) return { items: exact.items || {}, source: periodKey, exact: true };
+  const prev = alokasiPeriodeData.filter(a => a.id < periodKey).sort((a,b) => b.id.localeCompare(a.id))[0];
+  if(prev) return { items: prev.items || {}, source: prev.id, exact: false };
+  const legacy = {};
+  alokasiData.forEach(a => { legacy[a.id] = { kategori: a.kategori, jumlah: a.jumlah, currency: a.currency }; });
+  return { items: legacy, source: alokasiData.length ? 'awal' : null, exact: false };
+}
+function alokasiForKategori(k, items){
+  if(items[k.id]) return items[k.id];
+  return Object.values(items).find(a => a.kategori === k.nama) || null;
+}
+function periodKeyLabel(key){
+  const [y, m] = key.split('-');
+  return PERIOD_MONTH_NAMES[Number(m) - 1] + ' ' + y;
 }
 function renderAlokasi(){
   const barsEl = document.getElementById('alokBars');
@@ -2114,6 +2143,7 @@ function renderAlokasi(){
   document.getElementById('alokPeriodLabel').textContent = 'Periode ' + period.label;
   document.getElementById('alokPeriodTag').textContent = '· ' + periodRangeLabel();
   const sumCur = document.getElementById('alokSummaryCurrency').value || 'IDR';
+  const alokSet = getAlokasiSet(period.key);
 
   // Pemakaian per kategori pada periode ini (pinjaman tidak termasuk)
   const trxPeriod = transaksiData.filter(t => inRange(t.tanggal, period.start, period.end));
@@ -2125,7 +2155,7 @@ function renderAlokasi(){
   const rows = [];
   const unallocated = [];
   kategoriData.forEach(k => {
-    const a = alokasiForKategori(k);
+    const a = alokasiForKategori(k, alokSet.items);
     const jumlah = a ? Number(a.jumlah) || 0 : 0;
     if(jumlah > 0){
       const cur = a.currency || 'IDR';
@@ -2163,7 +2193,7 @@ function renderAlokasi(){
   Object.keys(orphan).forEach(n => unallocated.push({k:{nama:n, color:'#999'}, used: orphan[n]}));
 
   let html = rows.length ? rows.join('') :
-    '<div class="empty-state" style="padding:16px;"><div class="glyph">🎯</div>Belum ada alokasi. Isi jatah per kategori di kartu "Atur Alokasi Bulanan" di bawah.</div>';
+    '<div class="empty-state" style="padding:16px;"><div class="glyph">🎯</div>Belum ada alokasi. Isi jatah per kategori di kartu "Atur Alokasi" di bawah.</div>';
   if(unallocated.length){
     html += `<div style="margin-top:14px;font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Belanja tanpa alokasi</div>` +
       unallocated.map(u => `<div class="alok-head" style="padding:6px 0;border-bottom:1px dashed var(--line);margin:0;">
@@ -2182,16 +2212,24 @@ function renderAlokasi(){
   sisaEl.style.color = sisaTot < 0 ? 'var(--rust)' : '';
   document.getElementById('alokSisaSub').innerHTML = nOver ? `<span class="alok-over">⚠ ${nOver} kategori melebihi alokasi</span>` : 'Semua kategori masih dalam jatah';
 
-  renderAlokasiEditList();
+  renderAlokasiEditList(period, alokSet);
 }
-function renderAlokasiEditList(){
+function renderAlokasiEditList(period, alokSet){
   const box = document.getElementById('alokEditList');
   if(!box) return;
+  document.getElementById('alokEditPeriodTag').textContent = '· ' + period.label;
+  const hint = document.getElementById('alokSourceHint');
+  if(alokSet.exact) hint.innerHTML = '✅ Alokasi ini diatur khusus untuk periode ' + period.label + '.';
+  else if(alokSet.source === 'awal') hint.innerHTML = 'ℹ️ Periode ini belum diatur — memakai alokasi awal. Klik Simpan untuk mengunci alokasi periode ' + period.label + '.';
+  else if(alokSet.source) hint.innerHTML = 'ℹ️ Periode ini belum diatur — mengikuti alokasi periode ' + periodKeyLabel(alokSet.source) + '. Ubah lalu Simpan untuk mengatur khusus periode ' + period.label + '.';
+  else hint.innerHTML = '';
+  document.getElementById('alokResetBtn').style.display = alokSet.exact ? '' : 'none';
+  box.dataset.periodKey = period.key;
   // Jangan timpa isian yang sedang diketik
   if(box.contains(document.activeElement)) return;
   const defCur = settings.secondaryCurrency || 'IDR';
   box.innerHTML = kategoriData.length ? kategoriData.map(k => {
-    const a = alokasiForKategori(k);
+    const a = alokasiForKategori(k, alokSet.items);
     const cur = a ? (a.currency || 'IDR') : defCur;
     const val = a && Number(a.jumlah) > 0 ? a.jumlah : '';
     return `<div class="alok-edit-row" data-kat-id="${k.id}" data-kat-nama="${escHtml(k.nama)}">
@@ -2207,24 +2245,27 @@ function renderAlokasiEditList(){
 }
 async function saveAlokasi(){
   if(!currentUser) return;
-  const rows = document.querySelectorAll('#alokEditList .alok-edit-row');
-  const batch = db.batch();
-  rows.forEach(r => {
-    const id = r.dataset.katId;
+  const box = document.getElementById('alokEditList');
+  const periodKey = box.dataset.periodKey || periodeFromOffset(alokPeriodOffset).key;
+  const items = {};
+  box.querySelectorAll('.alok-edit-row').forEach(r => {
     const jumlah = Number(r.querySelector('.alok-jumlah').value) || 0;
-    const currency = r.querySelector('.alok-cur').value;
-    const ref = userCol('alokasi').doc(id);
-    if(jumlah > 0) batch.set(ref, { kategori: r.dataset.katNama, jumlah, currency });
-    else if(alokasiData.some(a => a.id === id)) batch.delete(ref);
+    if(jumlah > 0) items[r.dataset.katId] = { kategori: r.dataset.katNama, jumlah, currency: r.querySelector('.alok-cur').value };
   });
   try {
-    await batch.commit();
+    await userCol('alokasiPeriode').doc(periodKey).set({ items });
     if(document.activeElement) document.activeElement.blur();
     renderAlokasi();
-    alert('Alokasi disimpan.');
+    alert('Alokasi periode ' + periodKeyLabel(periodKey) + ' disimpan.');
   } catch(e){
     alert('Gagal menyimpan alokasi: ' + e.message);
   }
+}
+async function resetAlokasiPeriode(){
+  const periodKey = document.getElementById('alokEditList').dataset.periodKey;
+  if(!periodKey || !confirm('Hapus pengaturan alokasi khusus periode ' + periodKeyLabel(periodKey) + '?\nPeriode ini akan kembali mengikuti alokasi periode sebelumnya.')) return;
+  try { await userCol('alokasiPeriode').doc(periodKey).delete(); }
+  catch(e){ alert('Gagal menghapus: ' + e.message); }
 }
 
 /* =========================================================
