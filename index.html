@@ -183,6 +183,13 @@
   .alok-fill{height:100%;border-radius:7px;transition:width .3s ease;}
   .alok-foot{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-soft);margin-top:5px;}
   .alok-over{color:var(--rust);font-weight:600;}
+  .alok-note{font-size:11.5px;color:var(--ink-soft);margin-top:4px;}
+  .alok-cover-btn{margin-top:8px;}
+  .alok-src-btn{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:14px;cursor:pointer;}
+  .alok-src-btn:hover{border-color:var(--ledger-green);}
+  .alok-src-btn .mono{font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--ink-soft);}
+  .alok-hist{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px;}
+  .alok-warn{background:#FBEFE8;border:1px solid #EBC7B4;color:var(--rust);border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:12px;}
   .alok-edit-row{display:grid;grid-template-columns:1fr 150px 110px;gap:10px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13.5px;}
   .alok-edit-row input,.alok-edit-row select{padding:8px 10px;border:1px solid var(--line);border-radius:7px;width:100%;}
   @media (max-width:600px){ .alok-edit-row{grid-template-columns:1fr 1fr;} .alok-edit-row .alok-name{grid-column:1 / -1;} }
@@ -424,7 +431,9 @@
 
       <div class="card" style="margin-bottom:16px;">
         <h2 class="section-title">Pemakaian per Kategori</h2>
+        <div id="alokWarn"></div>
         <div id="alokBars"></div>
+        <div id="alokHistory"></div>
       </div>
 
       <div class="card">
@@ -671,6 +680,15 @@
 </div>
 
 <!-- ================= MODAL: TRANSFER CASH <-> SCAN ================= -->
+<div class="modal-bg" id="coverModalBg">
+  <div class="modal" style="position:relative;">
+    <button class="close-x" onclick="closeCoverModal()">✕</button>
+    <h3>Tutup Kelebihan</h3>
+    <div class="helper" id="coverInfo" style="margin-bottom:14px;"></div>
+    <div id="coverList"></div>
+  </div>
+</div>
+
 <div class="modal-bg" id="transferModalBg">
   <div class="modal" style="position:relative;">
     <button class="close-x" onclick="closeTransferModal()">✕</button>
@@ -899,6 +917,7 @@ let modalOverrideData = []; // [{id: periodKey e.g. '2026-08', cashUsd, scanUsd}
 const DEFAULT_SETTINGS = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, modalAwalUsd: 1000, splitCashUsd: 400, splitScanUsd: 600, tanggalMulaiScan: "2026-07-21", secondaryCurrency: "IDR", tanggalMulaiPeriode: 21, fiturAlokasi: false, fiturCashbon: true, dashCurrency: 'IDR', alokCurrency: 'IDR' };
 let settings = Object.assign({}, DEFAULT_SETTINGS);
 let alokasiData = [];     // LAMA (global): dipakai sebagai dasar kalau belum ada alokasi per periode
+let alokasiPindahData = []; // {id, periodKey, dariId, dariNama, keId, keNama, jumlah, currency}
 let alokasiPeriodeData = []; // {id: periodKey e.g. '2026-12', items: {kategoriId: {kategori, jumlah, currency}}}
 let alokPeriodOffset = 0;
 let unsubs = [];
@@ -1014,6 +1033,7 @@ auth.onAuthStateChanged(user => {
       modalOverrideData = [];
       alokasiData = [];
       alokasiPeriodeData = [];
+      alokasiPindahData = [];
       settings = Object.assign({}, DEFAULT_SETTINGS);
       applyFiturAlokasi();
       lastUid = user.uid;
@@ -1040,6 +1060,7 @@ auth.onAuthStateChanged(user => {
     modalOverrideData = [];
     alokasiData = [];
     alokasiPeriodeData = [];
+    alokasiPindahData = [];
     settings = Object.assign({}, DEFAULT_SETTINGS);
     applyFiturAlokasi();
     document.getElementById('authScreen').style.display = 'flex';
@@ -1135,6 +1156,11 @@ function attachListeners(){
 
   unsubs.push(userCol('alokasi').onSnapshot(snap => {
     alokasiData = snap.docs.map(d => ({id:d.id, ...d.data()}));
+    renderAlokasi();
+  }));
+
+  unsubs.push(userCol('alokasiPindah').onSnapshot(snap => {
+    alokasiPindahData = snap.docs.map(d => ({id:d.id, ...d.data()}));
     renderAlokasi();
   }));
 
@@ -2290,6 +2316,43 @@ function periodKeyLabel(key){
   const [y, m] = key.split('-');
   return PERIOD_MONTH_NAMES[Number(m) - 1] + ' ' + y;
 }
+// Pembulatan sesuai mata uang (USD 2 desimal, IDR/KHR bulat)
+function roundCur(v, cur, mode){
+  const f = cur === 'USD' ? 100 : 1;
+  const fn = mode === 'up' ? Math.ceil : (mode === 'down' ? Math.floor : Math.round);
+  return fn(v * f - 1e-9 * (mode === 'up' ? 1 : -1)) / f;
+}
+const ALOK_EPS = 0.005;
+
+// Hitung kondisi alokasi satu periode: jatah dasar, pindahan masuk/keluar,
+// jatah efektif, terpakai, dan sisa — semua dalam mata uang alokasi kategori itu.
+function computeAlokasi(period){
+  const alokSet = getAlokasiSet(period.key);
+  const trxPeriod = transaksiData.filter(t => inRange(t.tanggal, period.start, period.end));
+  const usedIn = (namaKat, cur) => trxPeriod
+    .filter(t => (t.kategori || 'Lain-lain') === namaKat)
+    .reduce((sum, t) => { const o = getOriginalValue(t); return sum + convertAmount(o.amount, o.currency, cur); }, 0);
+  const moves = alokasiPindahData.filter(m => m.periodKey === period.key)
+    .sort((x, y) => (x.createdAtMs || 0) - (y.createdAtMs || 0));
+  const cats = [];
+  kategoriData.forEach(k => {
+    const a = alokasiForKategori(k, alokSet.items);
+    const base = a ? Number(a.jumlah) || 0 : 0;
+    if(base <= 0) return;
+    const cur = a.currency || 'IDR';
+    let eff = base;
+    const ins = [], outs = [];
+    moves.forEach(m => {
+      const v = convertAmount(m.jumlah, m.currency || 'IDR', cur);
+      if(m.keId === k.id){ eff += v; ins.push(m); }
+      if(m.dariId === k.id){ eff -= v; outs.push(m); }
+    });
+    const used = usedIn(k.nama, cur);
+    cats.push({ k, base, eff, cur, used, sisa: eff - used, ins, outs });
+  });
+  return { alokSet, trxPeriod, usedIn, moves, cats };
+}
+
 function renderAlokasi(){
   const barsEl = document.getElementById('alokBars');
   if(!barsEl || !settings.fiturAlokasi) return;
@@ -2297,47 +2360,45 @@ function renderAlokasi(){
   document.getElementById('alokPeriodLabel').textContent = 'Periode ' + period.label;
   document.getElementById('alokPeriodTag').textContent = '· ' + periodRangeLabel();
   const sumCur = document.getElementById('alokSummaryCurrency').value || 'IDR';
-  const alokSet = getAlokasiSet(period.key);
+  const st = computeAlokasi(period);
+  const { alokSet, trxPeriod, usedIn, moves, cats } = st;
 
-  // Pemakaian per kategori pada periode ini (pinjaman tidak termasuk)
-  const trxPeriod = transaksiData.filter(t => inRange(t.tanggal, period.start, period.end));
-  const usedIn = (namaKat, cur) => trxPeriod
-    .filter(t => (t.kategori || 'Lain-lain') === namaKat)
-    .reduce((sum, t) => { const o = getOriginalValue(t); return sum + convertAmount(o.amount, o.currency, cur); }, 0);
-
-  let totAlok = 0, totUsed = 0, nAlok = 0, nOver = 0;
-  const rows = [];
-  const unallocated = [];
-  kategoriData.forEach(k => {
-    const a = alokasiForKategori(k, alokSet.items);
-    const jumlah = a ? Number(a.jumlah) || 0 : 0;
-    if(jumlah > 0){
-      const cur = a.currency || 'IDR';
-      const used = usedIn(k.nama, cur);
-      const pct = used / jumlah * 100;
-      totAlok += convertAmount(jumlah, cur, sumCur);
-      totUsed += convertAmount(used, cur, sumCur);
-      nAlok++;
-      if(used > jumlah) nOver++;
-      const color = pct > 100 ? 'var(--rust)' : (pct >= 80 ? 'var(--gold)' : 'var(--ledger-green)');
-      const sisa = jumlah - used;
-      rows.push(`<div class="alok-row">
-        <div class="alok-head">
-          <div class="alok-name"><span class="kat-dot" style="background:${k.color}"></span>${escHtml(k.nama)}</div>
-          <div class="alok-nums">${fmtIn(used, cur)} / ${fmtIn(jumlah, cur)}</div>
-        </div>
-        <div class="alok-bar"><div class="alok-fill" style="width:${Math.min(100, pct).toFixed(1)}%;background:${color};"></div></div>
-        <div class="alok-foot">
-          <span class="${pct > 100 ? 'alok-over' : ''}">${Math.round(pct)}% terpakai</span>
-          <span class="${sisa < 0 ? 'alok-over' : ''}">${sisa < 0 ? 'Lebih ' + fmtIn(-sisa, cur) : 'Sisa ' + fmtIn(sisa, cur)}</span>
-        </div>
-      </div>`);
-    } else {
-      const usedSum = usedIn(k.nama, sumCur);
-      if(usedSum > 0) unallocated.push({k, used: usedSum});
-    }
+  let totAlok = 0, totUsed = 0, nOver = 0, totOverSum = 0;
+  const rows = cats.map(c => {
+    const { k, base, eff, cur, used, sisa } = c;
+    totAlok += convertAmount(eff, cur, sumCur);
+    totUsed += convertAmount(used, cur, sumCur);
+    const over = sisa < -ALOK_EPS;
+    if(over){ nOver++; totOverSum += convertAmount(-sisa, cur, sumCur); }
+    const pct = eff > 0 ? used / eff * 100 : (used > 0 ? 999 : 0);
+    const color = over ? 'var(--rust)' : (pct >= 80 ? 'var(--gold)' : 'var(--ledger-green)');
+    const notes = [];
+    c.ins.forEach(m => notes.push('+ ' + fmtIn(convertAmount(m.jumlah, m.currency, cur), cur) + ' dari ' + escHtml(m.dariNama)));
+    c.outs.forEach(m => notes.push('− ' + fmtIn(convertAmount(m.jumlah, m.currency, cur), cur) + ' ke ' + escHtml(m.keNama)));
+    const noteHtml = notes.length ? `<div class="alok-note">Jatah awal ${fmtIn(base, cur)} · ${notes.join(' · ')}</div>` : '';
+    const sisaShown = Math.abs(sisa) < ALOK_EPS ? 0 : sisa;
+    return `<div class="alok-row">
+      <div class="alok-head">
+        <div class="alok-name"><span class="kat-dot" style="background:${k.color}"></span>${escHtml(k.nama)}</div>
+        <div class="alok-nums">${fmtIn(used, cur)} / ${fmtIn(eff, cur)}</div>
+      </div>
+      <div class="alok-bar"><div class="alok-fill" style="width:${Math.min(100, pct).toFixed(1)}%;background:${color};"></div></div>
+      <div class="alok-foot">
+        <span class="${over ? 'alok-over' : ''}">${Math.round(pct)}% terpakai</span>
+        <span class="${over ? 'alok-over' : ''}">${over ? 'Lebih ' + fmtIn(-sisa, cur) : 'Sisa ' + fmtIn(sisaShown, cur)}</span>
+      </div>
+      ${noteHtml}
+      ${over ? `<button class="btn btn-rust btn-sm alok-cover-btn" onclick="openCoverModal('${k.id}')">Tutup kelebihan</button>` : ''}
+    </div>`;
   });
-  // Transaksi dengan kategori yang sudah dihapus
+
+  const unallocated = [];
+  const allocatedIds = new Set(cats.map(c => c.k.id));
+  kategoriData.forEach(k => {
+    if(allocatedIds.has(k.id)) return;
+    const u = usedIn(k.nama, sumCur);
+    if(u > 0) unallocated.push({k, used: u});
+  });
   const knownNames = new Set(kategoriData.map(k => k.nama));
   const orphan = {};
   trxPeriod.forEach(t => {
@@ -2356,18 +2417,95 @@ function renderAlokasi(){
   }
   barsEl.innerHTML = html;
 
+  document.getElementById('alokWarn').innerHTML = nOver
+    ? `<div class="alok-warn">⚠ Ada kelebihan <strong>${fmtIn(totOverSum, sumCur)}</strong> yang belum ditutup — sisa di kategori lain belum sepenuhnya aman. Tekan <strong>Tutup kelebihan</strong> pada kategori yang merah dan pilih jatah kategori yang dipakai.</div>`
+    : '';
+
+  const histEl = document.getElementById('alokHistory');
+  histEl.innerHTML = moves.length
+    ? `<div style="margin-top:16px;font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em;">Pemindahan jatah periode ini</div>` +
+      moves.map(m => `<div class="alok-hist">
+        <div>${escHtml(m.dariNama)} → ${escHtml(m.keNama)} <span class="mono" style="font-family:'IBM Plex Mono',monospace;color:var(--ink-soft);">${fmtIn(m.jumlah, m.currency)}</span></div>
+        <button class="btn btn-outline btn-sm" onclick="deleteAlokasiPindah('${m.id}')">Batalkan</button>
+      </div>`).join('')
+    : '';
+
   const sisaTot = totAlok - totUsed;
   document.getElementById('alokTotal').textContent = fmtIn(totAlok, sumCur);
-  document.getElementById('alokTotalSub').textContent = nAlok + ' kategori dialokasikan';
+  document.getElementById('alokTotalSub').textContent = cats.length + ' kategori dialokasikan';
   document.getElementById('alokTerpakai').textContent = fmtIn(totUsed, sumCur);
   document.getElementById('alokTerpakaiSub').textContent = totAlok ? Math.round(totUsed / totAlok * 100) + '% dari total alokasi' : '—';
   const sisaEl = document.getElementById('alokSisa');
   sisaEl.textContent = (sisaTot < 0 ? '− ' : '') + fmtIn(Math.abs(sisaTot), sumCur);
   sisaEl.style.color = sisaTot < 0 ? 'var(--rust)' : '';
-  document.getElementById('alokSisaSub').innerHTML = nOver ? `<span class="alok-over">⚠ ${nOver} kategori melebihi alokasi</span>` : 'Semua kategori masih dalam jatah';
+  document.getElementById('alokSisaSub').innerHTML = nOver
+    ? `<span class="alok-over">⚠ ${nOver} kategori melebihi jatah (belum ditutup)</span>`
+    : (moves.length ? 'Semua kategori dalam jatah (setelah pemindahan)' : 'Semua kategori masih dalam jatah');
 
   renderAlokasiEditList(period, alokSet);
 }
+
+/* ---- Tutup kelebihan: pindahkan jatah dari kategori lain ---- */
+let coverTargetId = null;
+function openCoverModal(katId){
+  const period = periodeFromOffset(alokPeriodOffset);
+  const st = computeAlokasi(period);
+  const target = st.cats.find(c => c.k.id === katId);
+  if(!target || target.sisa >= -ALOK_EPS){ return; }
+  coverTargetId = katId;
+  const over = -target.sisa;
+  document.getElementById('coverInfo').innerHTML =
+    `<strong>${escHtml(target.k.nama)}</strong> lebih <strong>${fmtIn(over, target.cur)}</strong> di periode ${period.label}. Pilih jatah kategori mana yang dipakai untuk menutupnya — jumlahnya dihitung otomatis.`;
+  const sources = st.cats.filter(c => c.k.id !== katId && c.sisa > ALOK_EPS);
+  document.getElementById('coverList').innerHTML = sources.length
+    ? sources.map(c => {
+        const availInTarget = convertAmount(c.sisa, c.cur, target.cur);
+        const take = Math.min(over, availInTarget);
+        const full = availInTarget + ALOK_EPS >= over;
+        return `<button class="alok-src-btn" onclick="applyCover('${c.k.id}')">
+          <span><span class="kat-dot" style="background:${c.k.color};display:inline-block;margin-right:8px;"></span>${escHtml(c.k.nama)}<br>
+          <span class="mono">sisa ${fmtIn(c.sisa, c.cur)}</span></span>
+          <span class="mono" style="text-align:right;">ambil ${fmtIn(take, target.cur)}${full ? '' : '<br>(belum cukup)'}</span>
+        </button>`;
+      }).join('')
+    : '<div class="helper">Tidak ada kategori lain yang masih punya sisa di periode ini. Kelebihan ini bisa dijadikan bahan evaluasi untuk menaikkan jatah bulan depan.</div>';
+  document.getElementById('coverModalBg').style.display = 'flex';
+}
+function closeCoverModal(){ document.getElementById('coverModalBg').style.display = 'none'; coverTargetId = null; }
+function applyCover(sourceId){
+  const period = periodeFromOffset(alokPeriodOffset);
+  const st = computeAlokasi(period);
+  const target = st.cats.find(c => c.k.id === coverTargetId);
+  const src = st.cats.find(c => c.k.id === sourceId);
+  if(!target || !src) { closeCoverModal(); return; }
+  const over = -target.sisa;
+  const availInTarget = convertAmount(src.sisa, src.cur, target.cur);
+  if(over <= ALOK_EPS || availInTarget <= ALOK_EPS){ closeCoverModal(); return; }
+  let jumlah = availInTarget + ALOK_EPS >= over ? roundCur(over, target.cur, 'up') : roundCur(availInTarget, target.cur, 'down');
+  if(convertAmount(jumlah, target.cur, src.cur) > src.sisa + ALOK_EPS) jumlah = roundCur(availInTarget, target.cur, 'down');
+  if(jumlah <= 0){ closeCoverModal(); return; }
+  const sisaLagi = over - jumlah;
+  const doc = {
+    periodKey: period.key,
+    dariId: src.k.id, dariNama: src.k.nama,
+    keId: target.k.id, keNama: target.k.nama,
+    jumlah, currency: target.cur,
+    createdAtMs: Date.now(),
+    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  closeCoverModal();
+  saveWithFeedback(userCol('alokasiPindah').doc().set(doc), {
+    okMsg: fmtIn(jumlah, target.cur) + ' dari ' + src.k.nama + ' dipakai untuk ' + target.k.nama
+      + (sisaLagi > ALOK_EPS ? ' — masih lebih ' + fmtIn(sisaLagi, target.cur) + ', pilih kategori lain' : '')
+  });
+}
+function deleteAlokasiPindah(id){
+  const m = alokasiPindahData.find(x => x.id === id);
+  if(!m) return;
+  if(!confirm('Batalkan pemindahan ' + fmtIn(m.jumlah, m.currency) + ' dari ' + m.dariNama + ' ke ' + m.keNama + '?\nJatah kedua kategori kembali seperti semula.')) return;
+  saveWithFeedback(userCol('alokasiPindah').doc(id).delete(), { okMsg: 'Pemindahan dibatalkan' });
+}
+
 function renderAlokasiEditList(period, alokSet){
   const box = document.getElementById('alokEditList');
   if(!box) return;
