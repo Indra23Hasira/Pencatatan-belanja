@@ -182,14 +182,17 @@
   .alok-bar{height:12px;background:var(--paper);border:1px solid var(--line);border-radius:7px;overflow:hidden;}
   .alok-fill{height:100%;border-radius:7px;transition:width .3s ease;}
   .alok-foot{display:flex;justify-content:space-between;font-size:12px;color:var(--ink-soft);margin-top:5px;}
-  .alok-over{color:var(--rust);font-weight:600;}
+  /* Warna status alokasi: hijau aman, kuning hati-hati, biru pas jatah, merah lewat */
+  :root{ --alok-ok:#2F7D5B; --alok-warn:#E8B630; --alok-full:#3A72C4; --alok-over:#D32F2F; }
+  .alok-over{color:var(--alok-over);font-weight:600;}
+  .alok-full{color:var(--alok-full);font-weight:600;}
   .alok-note{font-size:11.5px;color:var(--ink-soft);margin-top:4px;}
   .alok-cover-btn{margin-top:8px;}
   .alok-src-btn{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:14px;cursor:pointer;}
   .alok-src-btn:hover{border-color:var(--ledger-green);}
   .alok-src-btn .mono{font-family:'IBM Plex Mono',monospace;font-size:12.5px;color:var(--ink-soft);}
   .alok-hist{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px;}
-  .alok-warn{background:#FBEFE8;border:1px solid #EBC7B4;color:var(--rust);border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:12px;}
+  .alok-warn{background:#FDECEC;border:1px solid #F2B8B8;color:var(--alok-over);border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:12px;}
   .alok-edit-row{display:grid;grid-template-columns:1fr 150px 110px;gap:10px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line);font-size:13.5px;}
   .alok-edit-row input,.alok-edit-row select{padding:8px 10px;border:1px solid var(--line);border-radius:7px;width:100%;}
   @media (max-width:600px){ .alok-edit-row{grid-template-columns:1fr 1fr;} .alok-edit-row .alok-name{grid-column:1 / -1;} }
@@ -2371,7 +2374,9 @@ function renderAlokasi(){
     const over = sisa < -ALOK_EPS;
     if(over){ nOver++; totOverSum += convertAmount(-sisa, cur, sumCur); }
     const pct = eff > 0 ? used / eff * 100 : (used > 0 ? 999 : 0);
-    const color = over ? 'var(--rust)' : (pct >= 80 ? 'var(--gold)' : 'var(--ledger-green)');
+    const full = !over && Math.abs(sisa) < ALOK_EPS && used > 0;
+    const color = over ? 'var(--alok-over)' : full ? 'var(--alok-full)' : (pct >= 80 ? 'var(--alok-warn)' : 'var(--alok-ok)');
+    const stCls = over ? 'alok-over' : (full ? 'alok-full' : '');
     const notes = [];
     c.ins.forEach(m => notes.push('+ ' + fmtIn(convertAmount(m.jumlah, m.currency, cur), cur) + ' dari ' + escHtml(m.dariNama)));
     c.outs.forEach(m => notes.push('− ' + fmtIn(convertAmount(m.jumlah, m.currency, cur), cur) + ' ke ' + escHtml(m.keNama)));
@@ -2384,8 +2389,8 @@ function renderAlokasi(){
       </div>
       <div class="alok-bar"><div class="alok-fill" style="width:${Math.min(100, pct).toFixed(1)}%;background:${color};"></div></div>
       <div class="alok-foot">
-        <span class="${over ? 'alok-over' : ''}">${Math.round(pct)}% terpakai</span>
-        <span class="${over ? 'alok-over' : ''}">${over ? 'Lebih ' + fmtIn(-sisa, cur) : 'Sisa ' + fmtIn(sisaShown, cur)}</span>
+        <span class="${stCls}">${Math.round(pct)}% terpakai</span>
+        <span class="${stCls}">${over ? 'Lebih ' + fmtIn(-sisa, cur) : (full ? '✓ Pas jatah' : 'Sisa ' + fmtIn(sisaShown, cur))}</span>
       </div>
       ${noteHtml}
       ${over ? `<button class="btn btn-rust btn-sm alok-cover-btn" onclick="openCoverModal('${k.id}')">Tutup kelebihan</button>` : ''}
