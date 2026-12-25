@@ -202,6 +202,20 @@
 
   .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:16px;}
   .toolbar-left{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  /* ---- Filter tanggal transaksi ---- */
+  .trx-filter{margin-bottom:16px;padding:16px;}
+  .tf-chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+  .tf-chips::-webkit-scrollbar{display:none;}
+  .tf-chip{flex:none;padding:7px 14px;border:1px solid var(--line);border-radius:20px;background:var(--card);font-size:13px;color:var(--ink);white-space:nowrap;}
+  .tf-chip:hover{border-color:var(--ledger-green);}
+  .tf-chip.active{background:var(--ledger-green);border-color:var(--ledger-green);color:#fff;font-weight:600;}
+  .tf-row{display:grid;grid-template-columns:1fr 1fr 2fr;gap:10px;}
+  .tf-field label{display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);margin-bottom:5px;font-weight:600;}
+  .tf-field input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:7px;font-size:14px;background:var(--card);font-family:inherit;color:var(--ink);min-height:40px;-webkit-appearance:none;appearance:none;}
+  .tf-field input:focus{outline:2px solid var(--ledger-green);outline-offset:1px;}
+  .tf-summary{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);font-size:13px;color:var(--ink-soft);}
+  .tf-summary strong{color:var(--ink);font-family:'IBM Plex Mono',monospace;}
+  @media (max-width:600px){ .tf-row{grid-template-columns:1fr 1fr;} .tf-search{grid-column:1 / -1;} }
 
   .toggle-group{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;}
   .toggle-opt{padding:8px 14px;font-size:12.5px;font-weight:600;background:var(--card);border:none;color:var(--ink-soft);}
@@ -434,7 +448,6 @@
       <div class="toolbar">
         <h2 class="section-title">Transaksi <span class="n" id="trxCountTag"></span></h2>
         <div class="toolbar-left">
-          <input type="month" id="trxFilterMonth" style="padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;" onchange="renderTransaksi()">
           <select id="trxFilterKategori" style="padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:13px;" onchange="renderTransaksi()">
             <option value="">Semua Kategori</option>
           </select>
@@ -448,6 +461,26 @@
           <button class="btn btn-primary" onclick="openTrxModal()">+ Catat Pengeluaran</button>
         </div>
       </div>
+      <div class="card trx-filter">
+        <div class="tf-chips" id="trxDateChips">
+          <button class="tf-chip active" data-range="all" onclick="setTrxDateRange('all')">Semua</button>
+          <button class="tf-chip" data-range="today" onclick="setTrxDateRange('today')">Hari ini</button>
+          <button class="tf-chip" data-range="yesterday" onclick="setTrxDateRange('yesterday')">Kemarin</button>
+          <button class="tf-chip" data-range="7d" onclick="setTrxDateRange('7d')">7 hari terakhir</button>
+          <button class="tf-chip" data-range="period" onclick="setTrxDateRange('period')">Periode ini</button>
+          <button class="tf-chip" data-range="prevperiod" onclick="setTrxDateRange('prevperiod')">Periode lalu</button>
+        </div>
+        <div class="tf-row">
+          <div class="tf-field"><label for="trxDateFrom">Dari tanggal</label><input type="date" id="trxDateFrom" onchange="onTrxDateInput()"></div>
+          <div class="tf-field"><label for="trxDateTo">Sampai tanggal</label><input type="date" id="trxDateTo" onchange="onTrxDateInput()"></div>
+          <div class="tf-field tf-search"><label for="trxSearch">Cari</label><input type="search" id="trxSearch" placeholder="Deskripsi, no. bukti, atau jumlah" oninput="renderTransaksi()"></div>
+        </div>
+        <div class="tf-summary">
+          <div id="trxFilterSummary">—</div>
+          <button class="auth-link" id="trxFilterReset" style="display:none;" onclick="resetTrxFilters()">Reset filter</button>
+        </div>
+      </div>
+
       <div class="table-wrap">
         <table>
           <thead><tr><th>Tanggal</th><th>Bukti</th><th>Kategori</th><th>Deskripsi</th><th>Metode</th><th>Jumlah</th><th></th></tr></thead>
@@ -1918,23 +1951,96 @@ function fillTrxFilterKategori(){
   sel.innerHTML = '<option value="">Semua Kategori</option>' + kategoriData.map(k => `<option value="${k.nama}">${k.nama}</option>`).join('');
   sel.value = current;
 }
+/* ---- Filter tanggal transaksi ---- */
+function ymdLocal(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function setTrxDateRange(kind){
+  const today = new Date(); today.setHours(0,0,0,0);
+  let from = '', to = '';
+  if(kind === 'today'){ from = to = ymdLocal(today); }
+  else if(kind === 'yesterday'){ const y = new Date(today); y.setDate(y.getDate()-1); from = to = ymdLocal(y); }
+  else if(kind === '7d'){ const a = new Date(today); a.setDate(a.getDate()-6); from = ymdLocal(a); to = ymdLocal(today); }
+  else if(kind === 'period' || kind === 'prevperiod'){
+    const p = periodeFromOffset(kind === 'period' ? 0 : -1);
+    from = ymdLocal(p.start); to = ymdLocal(p.end);
+  }
+  document.getElementById('trxDateFrom').value = from;
+  document.getElementById('trxDateTo').value = to;
+  markTrxChip(kind);
+  renderTransaksi();
+}
+function markTrxChip(kind){
+  document.querySelectorAll('#trxDateChips .tf-chip').forEach(b => b.classList.toggle('active', b.dataset.range === kind));
+}
+function onTrxDateInput(){
+  const fromEl = document.getElementById('trxDateFrom'), toEl = document.getElementById('trxDateTo');
+  // Kalau cuma isi "Dari", anggap cari satu hari itu saja
+  if(fromEl.value && !toEl.value) toEl.value = fromEl.value;
+  // Tukar kalau terbalik
+  if(fromEl.value && toEl.value && fromEl.value > toEl.value){ const t = fromEl.value; fromEl.value = toEl.value; toEl.value = t; }
+  markTrxChip(fromEl.value || toEl.value ? 'custom' : 'all');
+  renderTransaksi();
+}
+function resetTrxFilters(){
+  document.getElementById('trxDateFrom').value = '';
+  document.getElementById('trxDateTo').value = '';
+  document.getElementById('trxSearch').value = '';
+  document.getElementById('trxFilterKategori').value = '';
+  document.getElementById('trxFilterMetode').value = '';
+  markTrxChip('all');
+  renderTransaksi();
+}
 function getFilteredTransaksi(){
-  const filterMonth = document.getElementById('trxFilterMonth').value;
+  const from = document.getElementById('trxDateFrom').value;
+  const to = document.getElementById('trxDateTo').value;
   const filterKat = document.getElementById('trxFilterKategori').value;
   const filterMetode = document.getElementById('trxFilterMetode').value;
+  const q = (document.getElementById('trxSearch').value || '').trim().toLowerCase();
   let rows = transaksiData;
-  if(filterMonth) rows = rows.filter(t => t.tanggal && t.tanggal.startsWith(filterMonth));
+  if(from) rows = rows.filter(t => t.tanggal && t.tanggal >= from);
+  if(to) rows = rows.filter(t => t.tanggal && t.tanggal <= to);
   if(filterKat) rows = rows.filter(t => t.kategori === filterKat);
   if(filterMetode) rows = rows.filter(t => t.metode === filterMetode);
+  if(q){
+    const qNum = q.replace(/[.,\s]/g, '');
+    rows = rows.filter(t =>
+      (t.deskripsi || '').toLowerCase().includes(q) ||
+      (t.bukti || '').toLowerCase().includes(q) ||
+      (t.kategori || '').toLowerCase().includes(q) ||
+      (qNum && /^\d+$/.test(qNum) && String(Math.round(Number(t.jumlah) || 0)).includes(qNum)));
+  }
   return rows;
+}
+function fmtTglPendek(ymd){
+  const [y, m, d] = ymd.split('-');
+  return Number(d) + ' ' + PERIOD_MONTH_NAMES[Number(m)-1] + ' ' + y;
+}
+function renderTrxFilterSummary(rows){
+  const el = document.getElementById('trxFilterSummary');
+  if(!el) return;
+  const cur = dashDisplayCurrency || 'IDR';
+  let tot = 0, cash = 0, scan = 0;
+  rows.forEach(t => {
+    const o = getOriginalValue(t); const v = convertAmount(o.amount, o.currency, cur);
+    tot += v; if(t.metode === 'cash') cash += v; else scan += v;
+  });
+  const from = document.getElementById('trxDateFrom').value, to = document.getElementById('trxDateTo').value;
+  let rangeTxt = 'Semua tanggal';
+  if(from && to) rangeTxt = from === to ? fmtTglPendek(from) : fmtTglPendek(from) + ' – ' + fmtTglPendek(to);
+  el.innerHTML = `${rangeTxt} · <strong>${rows.length}</strong> transaksi · Total <strong>${fmtIn(tot, cur)}</strong>`
+    + (rows.length ? ` <span style="white-space:nowrap;">(💵 ${fmtIn(cash, cur)} · 📱 ${fmtIn(scan, cur)})</span>` : '');
+  const anyFilter = from || to || document.getElementById('trxSearch').value || document.getElementById('trxFilterKategori').value || document.getElementById('trxFilterMetode').value;
+  document.getElementById('trxFilterReset').style.display = anyFilter ? '' : 'none';
 }
 function renderTransaksi(){
   fillTrxFilterKategori();
   document.getElementById('trxCountTag').textContent = '· ' + transaksiData.length + ' total';
   const rows = getFilteredTransaksi();
+  renderTrxFilterSummary(rows);
   const tbody = document.getElementById('tblTransaksi');
   if(rows.length === 0){
-    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="glyph">🧾</div>Belum ada transaksi. Klik "Catat Pengeluaran" untuk mulai.</div></td></tr>';
+    tbody.innerHTML = transaksiData.length
+      ? '<tr><td colspan="7"><div class="empty-state"><div class="glyph">🔍</div>Tidak ada transaksi yang cocok dengan filter. <button class="auth-link" onclick="resetTrxFilters()">Reset filter</button></div></td></tr>'
+      : '<tr><td colspan="7"><div class="empty-state"><div class="glyph">🧾</div>Belum ada transaksi. Klik "Catat Pengeluaran" untuk mulai.</div></td></tr>';
     return;
   }
   tbody.innerHTML = rows.map(t => {
