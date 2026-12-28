@@ -124,6 +124,10 @@
     width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:7px;
     background:var(--card);font-size:14px;color:var(--ink);font-family:inherit;
   }
+  /* iOS: input tanggal suka melebar keluar kolom */
+  input[type="date"], input[type="month"]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;display:block;text-align:left;min-height:40px;}
+  input[type="date"]::-webkit-date-and-time-value{text-align:left;}
+  .num-input{font-variant-numeric:tabular-nums;}
   .field input:focus, select:focus, textarea:focus{outline:2px solid var(--ledger-green);outline-offset:1px;border-color:var(--ledger-green);}
   .btn{
     display:inline-flex;align-items:center;justify-content:center;gap:8px;
@@ -557,9 +561,9 @@
       <div class="grid g2">
         <div class="card">
           <h2 class="section-title">Kurs Mata Uang</h2>
-          <div class="field"><label>USD → KHR (Riel)</label><input type="number" id="setKursUsdKhr" step="any" placeholder="cth. 4000"></div>
-          <div class="field"><label>KHR → IDR</label><input type="number" id="setKursKhrIdr" step="any" placeholder="cth. 4"></div>
-          <div class="field"><label>USD → IDR</label><input type="number" id="setKursUsdIdr" step="any" placeholder="cth. 17900"></div>
+          <div class="field"><label>USD → KHR (Riel)</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="setKursUsdKhr" placeholder="cth. 4000"></div>
+          <div class="field"><label>KHR → IDR</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="setKursKhrIdr" placeholder="cth. 4"></div>
+          <div class="field"><label>USD → IDR</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="setKursUsdIdr" placeholder="cth. 17900"></div>
           <div class="helper">Nilai ini dipakai untuk mengonversi transaksi USD/KHR ke IDR secara otomatis.</div>
           <div class="field" style="margin-top:14px;"><label>Mata Uang di Dalam Kurung (tabel Transaksi & Pinjaman)</label>
             <select id="setSecondaryCurrency">
@@ -613,8 +617,8 @@
           <div class="field"><label>Periode</label>
             <select id="overridePeriodSelect" onchange="showOverridePeriodHint()"></select>
           </div>
-          <div class="field"><label>Porsi Cash (USD)</label><input type="number" id="overrideCashUsd" step="any" placeholder="cth. 400"></div>
-          <div class="field"><label>Porsi Scan (USD)</label><input type="number" id="overrideScanUsd" step="any" placeholder="cth. 600"></div>
+          <div class="field"><label>Porsi Cash (USD)</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="overrideCashUsd" placeholder="cth. 400"></div>
+          <div class="field"><label>Porsi Scan (USD)</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="overrideScanUsd" placeholder="cth. 600"></div>
         </div>
         <div class="helper" id="overridePeriodHint" style="margin-bottom:10px;"></div>
         <button class="btn btn-primary" onclick="saveModalOverride()">Simpan Modal Periode Ini</button>
@@ -690,7 +694,7 @@
           <option value="KHR">KHR (Riel)</option>
         </select>
       </div>
-      <div class="field"><label>Jumlah Keluar</label><input type="number" id="trxJumlah" step="any" oninput="updateTrxKonversi()"></div>
+      <div class="field"><label>Jumlah Keluar</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="trxJumlah" oninput="updateTrxKonversi()"></div>
     </div>
     <div class="helper" id="trxKonversiHelper" style="margin-bottom:12px;"></div>
     <div class="field">
@@ -722,7 +726,7 @@
           <option value="KHR">KHR (Riel)</option>
         </select>
       </div>
-      <div class="field"><label>Jumlah</label><input type="number" id="pinjamJumlah" step="any" oninput="updatePinjamKonversi()"></div>
+      <div class="field"><label>Jumlah</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="pinjamJumlah" oninput="updatePinjamKonversi()"></div>
     </div>
     <div class="helper" id="pinjamKonversiHelper" style="margin-bottom:12px;"></div>
     <div class="field">
@@ -759,7 +763,7 @@
           <option value="KHR">KHR (Riel)</option>
         </select>
       </div>
-      <div class="field"><label>Jumlah Dibayar</label><input type="number" id="bayarJumlah" step="any" oninput="updateBayarKonversi()"></div>
+      <div class="field"><label>Jumlah Dibayar</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="bayarJumlah" oninput="updateBayarKonversi()"></div>
     </div>
     <div class="helper" id="bayarKonversiHelper" style="margin-bottom:6px;"></div>
     <div class="helper">Boleh diisi sebagian (cicilan) — sisa hutang otomatis dihitung ulang.</div>
@@ -808,7 +812,7 @@
           <option value="KHR">KHR (Riel)</option>
         </select>
       </div>
-      <div class="field"><label>Jumlah</label><input type="number" id="transferJumlah" step="any" oninput="updateTransferKonversi()"></div>
+      <div class="field"><label>Jumlah</label><input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="transferJumlah" oninput="updateTransferKonversi()"></div>
     </div>
     <div class="helper" id="transferKonversiHelper" style="margin-bottom:12px;"></div>
     <div class="field"><label>Catatan (opsional)</label><input type="text" id="transferCatatan" placeholder="cth. tarik tunai karena cash habis"></div>
@@ -896,6 +900,87 @@ const db = firebase.firestore();
 // Simpan cache data di HP/browser (IndexedDB): buka berikutnya langsung tampil dari cache,
 // lalu disinkron ke server. Transaksi yang diinput saat sinyal jelek tetap aman tersimpan.
 db.enablePersistence({ synchronizeTabs: true }).catch(e => console.warn('Persistence off:', e.code));
+
+/* =========================================================
+   INPUT NOMINAL DENGAN TITIK RIBUAN (10000 -> 10.000)
+   Titik = pemisah ribuan (otomatis), koma = desimal (mis. 12,50 untuk USD).
+   Mengetik "." dianggap koma desimal.
+========================================================= */
+function fmtNumInput(v){
+  if(v === '' || v === null || v === undefined) return '';
+  const n = Number(v);
+  if(!isFinite(n)) return '';
+  const neg = n < 0;
+  const [ip, dp] = Math.abs(n).toString().split('.');
+  const intFmt = ip.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (neg ? '-' : '') + intFmt + (dp ? ',' + dp : '');
+}
+function parseNumInput(str){
+  str = String(str == null ? '' : str).trim();
+  if(!str) return NaN;
+  const n = Number(str.replace(/\./g, '').replace(',', '.'));
+  return n;
+}
+function numVal(elOrId){
+  const el = typeof elOrId === 'string' ? document.getElementById(elOrId) : elOrId;
+  if(!el) return NaN;
+  const v = parseNumInput(el.value);
+  return isNaN(v) ? 0 : v;
+}
+function setNum(id, v){
+  const el = document.getElementById(id);
+  if(el) el.value = fmtNumInput(v);
+}
+function formatNumField(el){
+  const old = el.value;
+  const caret = el.selectionStart == null ? old.length : el.selectionStart;
+  // hitung digit/koma sebelum kursor supaya posisi kursor tetap
+  const keepBefore = old.slice(0, caret).replace(/[^0-9,]/g, '').length;
+  let raw = old.replace(/[^0-9,]/g, '');
+  const firstComma = raw.indexOf(',');
+  if(firstComma !== -1) raw = raw.slice(0, firstComma + 1) + raw.slice(firstComma + 1).replace(/,/g, '');
+  let [ip, dp] = raw.split(',');
+  ip = (ip || '').replace(/^0+(?=\d)/, '');
+  let out = ip.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  if(dp !== undefined) out = (out || '0') + ',' + dp.slice(0, 2);
+  if(out === old) return;
+  el.value = out;
+  // kembalikan kursor
+  let count = 0, pos = 0;
+  while(pos < out.length && count < keepBefore){ if(/[0-9,]/.test(out[pos])) count++; pos++; }
+  try { el.setSelectionRange(pos, pos); } catch(e){}
+}
+document.addEventListener('beforeinput', e => {
+  const el = e.target;
+  if(!el.classList || !el.classList.contains('num-input')) return;
+  // Hapus (backspace) tepat di belakang titik ribuan → hapus angka sebelum titik itu
+  if((e.inputType === 'deleteContentBackward' || e.inputType === 'deleteContentForward') && el.selectionStart === el.selectionEnd){
+    const st = el.selectionStart, back = e.inputType === 'deleteContentBackward';
+    const idx = back ? st - 1 : st;
+    if(el.value[idx] === '.'){
+      e.preventDefault();
+      const delAt = back ? idx - 1 : idx + 1;
+      if(delAt < 0 || delAt >= el.value.length) return;
+      el.value = el.value.slice(0, delAt) + el.value.slice(delAt + 1);
+      const np = back ? delAt : idx;
+      try { el.setSelectionRange(np, np); } catch(_){}
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+  }
+  if(e.inputType === 'insertText' && e.data === '.'){
+    e.preventDefault();
+    if(el.value.includes(',')) return;
+    const st = el.selectionStart, en = el.selectionEnd;
+    el.value = el.value.slice(0, st) + ',' + el.value.slice(en);
+    try { el.setSelectionRange(st + 1, st + 1); } catch(_){}
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}, true);
+document.addEventListener('input', e => {
+  const el = e.target;
+  if(el.classList && el.classList.contains('num-input')) formatNumField(el);
+}, true);
 
 /* =========================================================
    STATUS SINKRON, LOADING AWAL, TOAST
@@ -1027,13 +1112,13 @@ let pinjamMetode = 'cash';
 let bayarMetode = 'cash';
 function updatePinjamKonversi(){
   const cur = document.getElementById('pinjamCurrency').value;
-  const jml = Number(document.getElementById('pinjamJumlah').value)||0;
+  const jml = numVal('pinjamJumlah')||0;
   const helper = document.getElementById('pinjamKonversiHelper');
   helper.textContent = cur === 'IDR' ? '' : `≈ ${fmtIDR(toIDR(jml, cur))} (kurs dari Pengaturan)`;
 }
 function updateBayarKonversi(){
   const cur = document.getElementById('bayarCurrency').value;
-  const jml = Number(document.getElementById('bayarJumlah').value)||0;
+  const jml = numVal('bayarJumlah')||0;
   const helper = document.getElementById('bayarKonversiHelper');
   helper.textContent = cur === 'IDR' ? '' : `≈ ${fmtIDR(toIDR(jml, cur))} (kurs dari Pengaturan)`;
 }
@@ -1888,7 +1973,7 @@ function setTrxMetode(m){
 }
 function updateTrxKonversi(){
   const cur = document.getElementById('trxCurrency').value;
-  const jml = Number(document.getElementById('trxJumlah').value)||0;
+  const jml = numVal('trxJumlah')||0;
   const idr = toIDR(jml, cur);
   const helper = document.getElementById('trxKonversiHelper');
   helper.textContent = cur === 'IDR' ? '' : `≈ ${fmtIDR(idr)} (kurs dari Pengaturan)`;
@@ -1902,7 +1987,7 @@ function openTrxModal(trx){
   document.getElementById('trxKategori').value = trx ? trx.kategori : (kategoriData[0]?.nama||'');
   document.getElementById('trxDeskripsi').value = trx ? trx.deskripsi||'' : '';
   document.getElementById('trxCurrency').value = trx ? trx.currency : 'IDR';
-  document.getElementById('trxJumlah').value = trx ? trx.jumlah : '';
+  setNum('trxJumlah', trx ? trx.jumlah : '');
   setTrxMetode(trx ? trx.metode : 'cash');
   updateTrxKonversi();
   document.getElementById('trxModalBg').style.display = 'flex';
@@ -1914,7 +1999,7 @@ function saveTrx(){
   const kategori = document.getElementById('trxKategori').value;
   const deskripsi = document.getElementById('trxDeskripsi').value.trim();
   const currency = document.getElementById('trxCurrency').value;
-  const jumlah = Number(document.getElementById('trxJumlah').value);
+  const jumlah = numVal('trxJumlah');
   if(!tanggal || !kategori || !jumlah){ alert('Lengkapi tanggal, kategori, dan jumlah.'); return; }
   const jumlahIDR = toIDR(jumlah, currency);
   const payload = { tanggal, bukti, kategori, deskripsi, currency, jumlah, jumlahIDR, metode: trxMetode };
@@ -2193,7 +2278,7 @@ function openPinjamModal(p){
   document.getElementById('pinjamNama').value = p ? p.nama : '';
   document.getElementById('pinjamTanggal').value = p ? p.tanggalPinjam : new Date().toISOString().slice(0,10);
   document.getElementById('pinjamCurrency').value = p ? (p.currency || 'IDR') : 'IDR';
-  document.getElementById('pinjamJumlah').value = p ? p.jumlah : '';
+  setNum('pinjamJumlah', p ? p.jumlah : '');
   document.getElementById('pinjamKonversiHelper').textContent = '';
   document.getElementById('pinjamCatatan').value = p ? (p.catatan || '') : '';
   setPinjamMetode(p ? p.metode : 'cash');
@@ -2205,7 +2290,7 @@ function savePinjam(){
   const nama = document.getElementById('pinjamNama').value.trim();
   const tanggalPinjam = document.getElementById('pinjamTanggal').value;
   const currency = document.getElementById('pinjamCurrency').value;
-  const jumlah = Number(document.getElementById('pinjamJumlah').value);
+  const jumlah = numVal('pinjamJumlah');
   const catatan = document.getElementById('pinjamCatatan').value.trim();
   if(!nama || !tanggalPinjam || !jumlah){ alert('Lengkapi nama, tanggal, dan jumlah.'); return; }
   const jumlahIDR = toIDR(jumlah, currency);
@@ -2253,7 +2338,7 @@ function openBayarModal(id){
   document.getElementById('bayarInfoSisa').textContent = fmtIDR(sisa);
   document.getElementById('bayarTanggal').value = new Date().toISOString().slice(0,10);
   document.getElementById('bayarCurrency').value = 'IDR';
-  document.getElementById('bayarJumlah').value = sisa;
+  setNum('bayarJumlah', sisa);
   document.getElementById('bayarKonversiHelper').textContent = '';
   setBayarMetode('cash');
   document.getElementById('bayarModalBg').style.display = 'flex';
@@ -2262,7 +2347,7 @@ function closeBayarModal(){ document.getElementById('bayarModalBg').style.displa
 function confirmBayar(){
   const tanggalBayar = document.getElementById('bayarTanggal').value;
   const currency = document.getElementById('bayarCurrency').value;
-  const jumlahBayar = Number(document.getElementById('bayarJumlah').value);
+  const jumlahBayar = numVal('bayarJumlah');
   if(!tanggalBayar || !jumlahBayar || jumlahBayar <= 0){ alert('Isi tanggal dan jumlah bayar yang valid.'); return; }
   const jumlahBayarIDR = toIDR(jumlahBayar, currency);
   const p = pinjamanData.find(x => x.id === payingLoanId);
@@ -2293,14 +2378,14 @@ function setTransferArah(arah){
 }
 function updateTransferKonversi(){
   const cur = document.getElementById('transferCurrency').value;
-  const jml = Number(document.getElementById('transferJumlah').value)||0;
+  const jml = numVal('transferJumlah')||0;
   const helper = document.getElementById('transferKonversiHelper');
   helper.textContent = cur === 'IDR' ? '' : `≈ ${fmtIDR(toIDR(jml, cur))} (kurs dari Pengaturan)`;
 }
 function openTransferModal(){
   document.getElementById('transferTanggal').value = new Date().toISOString().slice(0,10);
   document.getElementById('transferCurrency').value = 'IDR';
-  document.getElementById('transferJumlah').value = '';
+  setNum('transferJumlah', '');
   document.getElementById('transferKonversiHelper').textContent = '';
   document.getElementById('transferCatatan').value = '';
   setTransferArah('scanToCash');
@@ -2310,7 +2395,7 @@ function closeTransferModal(){ document.getElementById('transferModalBg').style.
 function saveTransfer(){
   const tanggal = document.getElementById('transferTanggal').value;
   const currency = document.getElementById('transferCurrency').value;
-  const jumlah = Number(document.getElementById('transferJumlah').value);
+  const jumlah = numVal('transferJumlah');
   const catatan = document.getElementById('transferCatatan').value.trim();
   if(!tanggal || !jumlah){ alert('Lengkapi tanggal dan jumlah.'); return; }
   const jumlahIDR = toIDR(jumlah, currency);
@@ -2383,9 +2468,9 @@ function renderPinjaman(){
    PENGATURAN
 ========================================================= */
 function fillSettingsForm(){
-  document.getElementById('setKursUsdKhr').value = settings.kursUsdKhr;
-  document.getElementById('setKursKhrIdr').value = settings.kursKhrIdr;
-  document.getElementById('setKursUsdIdr').value = settings.kursUsdIdr;
+  setNum('setKursUsdKhr', settings.kursUsdKhr);
+  setNum('setKursKhrIdr', settings.kursKhrIdr);
+  setNum('setKursUsdIdr', settings.kursUsdIdr);
   document.getElementById('setSecondaryCurrency').value = settings.secondaryCurrency || 'IDR';
   const fc = document.getElementById('setFiturCashbon');
   if(fc) fc.checked = settings.fiturCashbon !== false;
@@ -2415,9 +2500,9 @@ function savePeriodeSetting(){
 }
 function saveKurs(){
   userCol('settings').doc('main').set({
-    kursUsdKhr: Number(document.getElementById('setKursUsdKhr').value)||0,
-    kursKhrIdr: Number(document.getElementById('setKursKhrIdr').value)||0,
-    kursUsdIdr: Number(document.getElementById('setKursUsdIdr').value)||0,
+    kursUsdKhr: numVal('setKursUsdKhr')||0,
+    kursKhrIdr: numVal('setKursKhrIdr')||0,
+    kursUsdIdr: numVal('setKursUsdIdr')||0,
     secondaryCurrency: document.getElementById('setSecondaryCurrency').value,
   }, {merge:true}).then(()=>showToast('✓ Kurs disimpan'));
 }
@@ -2764,7 +2849,7 @@ function renderAlokasiEditList(period, alokSet){
     const val = a && Number(a.jumlah) > 0 ? a.jumlah : '';
     return `<div class="alok-edit-row" data-kat-id="${k.id}" data-kat-nama="${escHtml(k.nama)}">
       <div class="alok-name"><span class="kat-dot" style="background:${k.color}"></span>${escHtml(k.nama)}</div>
-      <input type="number" min="0" step="any" class="alok-jumlah" placeholder="Tanpa alokasi" value="${val}">
+      <input type="text" inputmode="decimal" autocomplete="off" class="alok-jumlah num-input" placeholder="Tanpa alokasi" value="${fmtNumInput(val)}">
       <select class="alok-cur">
         <option value="IDR" ${cur==='IDR'?'selected':''}>Rp IDR</option>
         <option value="USD" ${cur==='USD'?'selected':''}>$ USD</option>
@@ -2779,7 +2864,7 @@ async function saveAlokasi(){
   const periodKey = box.dataset.periodKey || periodeFromOffset(alokPeriodOffset).key;
   const items = {};
   box.querySelectorAll('.alok-edit-row').forEach(r => {
-    const jumlah = Number(r.querySelector('.alok-jumlah').value) || 0;
+    const jumlah = numVal(r.querySelector('.alok-jumlah')) || 0;
     if(jumlah > 0) items[r.dataset.katId] = { kategori: r.dataset.katNama, jumlah, currency: r.querySelector('.alok-cur').value };
   });
   try {
@@ -2824,8 +2909,8 @@ function showOverridePeriodHint(){
   const key = sel.value;
   const exact = modalOverrideData.find(o => o.id === key);
   const resolved = getModalUsdForPeriod({ key });
-  document.getElementById('overrideCashUsd').value = resolved.cashUsd || '';
-  document.getElementById('overrideScanUsd').value = resolved.scanUsd || '';
+  setNum('overrideCashUsd', resolved.cashUsd || '');
+  setNum('overrideScanUsd', resolved.scanUsd || '');
   if(exact){
     hint.textContent = `Periode ini sudah diisi manual: Cash $${resolved.cashUsd} · Scan $${resolved.scanUsd}.`;
   } else if(resolved.cashUsd || resolved.scanUsd){
@@ -2836,8 +2921,8 @@ function showOverridePeriodHint(){
 }
 function saveModalOverride(){
   const periodKey = document.getElementById('overridePeriodSelect').value;
-  const cashUsd = Number(document.getElementById('overrideCashUsd').value) || 0;
-  const scanUsd = Number(document.getElementById('overrideScanUsd').value) || 0;
+  const cashUsd = numVal('overrideCashUsd') || 0;
+  const scanUsd = numVal('overrideScanUsd') || 0;
   if(!periodKey){ alert('Pilih periode dulu.'); return; }
   userCol('modalOverride').doc(periodKey).set({ cashUsd, scanUsd })
     .then(() => {
