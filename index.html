@@ -206,6 +206,34 @@
 
   .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:16px;}
   .toolbar-left{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  /* ---- Scan nota ---- */
+  .modal.modal-wide{max-width:620px;}
+  .scan-pick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0;}
+  .scan-pick label.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:56px;font-size:14px;}
+  .scan-pick input[type=file]{display:none;}
+  .scan-preview{width:100%;max-height:260px;object-fit:contain;border-radius:10px;border:1px solid var(--line);background:#fff;display:none;margin-top:6px;}
+  .scan-loading{display:flex;flex-direction:column;align-items:center;gap:12px;padding:40px 10px;color:var(--ink-soft);text-align:center;font-size:14px;}
+  .scan-loading .spinner{width:30px;height:30px;border-width:3px;}
+  .scan-items{margin-top:8px;}
+  .scan-item{display:grid;grid-template-columns:22px 1fr 112px;gap:8px 10px;align-items:start;padding:10px 0;border-bottom:1px dashed var(--line);}
+  .scan-item.off{opacity:.45;}
+  .scan-item input[type=checkbox]{width:18px;height:18px;margin-top:10px;}
+  .scan-item .si-name{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:14px;background:var(--card);font-family:inherit;}
+  .scan-item .si-orig{font-size:11.5px;color:var(--ink-soft);margin-top:3px;word-break:break-word;}
+  .scan-item .si-amt{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:14px;text-align:right;background:var(--card);font-family:inherit;}
+  .scan-item .si-kat{grid-column:2 / 4;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:13.5px;background:var(--card);}
+  .scan-item .si-kat.need{border-color:var(--rust);background:#FDF3EF;}
+  .scan-sum{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:12px;margin-top:14px;font-size:13px;color:var(--ink-soft);}
+  .scan-sum .row{display:flex;justify-content:space-between;gap:10px;padding:2px 0;}
+  .scan-sum strong{color:var(--ink);font-family:'IBM Plex Mono',monospace;}
+  .scan-sum .warn{color:var(--rust);}
+  .scan-opt{display:flex;align-items:flex-start;gap:8px;margin-top:8px;font-size:13px;color:var(--ink);}
+  .scan-opt input{margin-top:2px;}
+  .scan-mode{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;}
+  .scan-mode label{display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--line);border-radius:20px;font-size:13px;background:var(--card);cursor:pointer;}
+  .scan-mode input{margin:0;}
+  .scan-mode label:has(input:checked){border-color:var(--ledger-green);background:var(--ledger-green-soft);font-weight:600;}
+
   /* ---- Filter tanggal transaksi ---- */
   .trx-filter{margin-bottom:16px;padding:16px;}
   .tf-chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
@@ -462,6 +490,7 @@
           </select>
           <button class="btn btn-outline" onclick="exportTransaksiCSV()">⭳ Export Excel</button>
           <button class="btn btn-rust" onclick="openBulkDeleteModal()">🗑️ Hapus Data Massal</button>
+          <button class="btn btn-outline" onclick="openScanModal()">📷 Scan Nota</button>
           <button class="btn btn-primary" onclick="openTrxModal()">+ Catat Pengeluaran</button>
         </div>
       </div>
@@ -782,6 +811,63 @@
 </div>
 
 <!-- ================= MODAL: TRANSFER CASH <-> SCAN ================= -->
+<div class="modal-bg" id="scanModalBg">
+  <div class="modal modal-wide" style="position:relative;">
+    <button class="close-x" onclick="closeScanModal()">✕</button>
+    <h3>Scan Nota</h3>
+
+    <div id="scanStepPick">
+      <div class="helper">Foto struk belanja — nota bahasa Khmer, Inggris, atau lainnya akan dibaca dan diterjemahkan ke Bahasa Indonesia. Kamu tinggal cek item dan pilih kategorinya.</div>
+      <div class="scan-pick">
+        <label class="btn btn-primary"><input type="file" accept="image/*" capture="environment" onchange="onScanFile(this)">📷 Ambil foto</label>
+        <label class="btn btn-outline"><input type="file" accept="image/*" onchange="onScanFile(this)">🖼️ Pilih dari galeri</label>
+      </div>
+      <div class="helper">Tips: foto tegak lurus, seluruh struk masuk, cukup terang, tidak blur.</div>
+      <div class="auth-msg err" id="scanErr"></div>
+    </div>
+
+    <div id="scanStepLoading" style="display:none;">
+      <img id="scanPreview" class="scan-preview" alt="Foto nota">
+      <div class="scan-loading"><div class="spinner"></div><div id="scanLoadingText">Membaca &amp; menerjemahkan nota…<br><span style="font-size:12px;">biasanya 5–15 detik</span></div></div>
+    </div>
+
+    <div id="scanStepReview" style="display:none;">
+      <div class="grid g2">
+        <div class="field"><label>Tanggal</label><input type="date" id="scanTanggal"></div>
+        <div class="field"><label>Toko / No. Nota</label><input type="text" id="scanBukti" placeholder="cth. Lucky Supermarket"></div>
+        <div class="field"><label>Mata Uang Nota</label>
+          <select id="scanCurrency" onchange="renderScanSummary()">
+            <option value="KHR">KHR (Riel)</option><option value="USD">USD</option><option value="IDR">IDR</option>
+          </select></div>
+        <div class="field"><label>Sumber Dana</label>
+          <div class="toggle-group" id="scanMetodeToggle" style="width:fit-content;">
+            <button type="button" class="toggle-opt active-cash" data-m="cash" onclick="setScanMetode('cash')">💵 Cash</button>
+            <button type="button" class="toggle-opt" data-m="scan" onclick="setScanMetode('scan')">📱 Scan</button>
+          </div></div>
+      </div>
+      <div class="field" style="margin-top:4px;"><label>Set semua item ke kategori</label>
+        <select id="scanKatAll" onchange="setScanKatAll(this.value)"></select></div>
+
+      <div style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);font-weight:600;margin-top:10px;">Item di nota <span id="scanItemCount"></span></div>
+      <div class="scan-items" id="scanItems"></div>
+      <button type="button" class="auth-link" style="margin-top:10px;" onclick="addScanItem()">+ Tambah item manual</button>
+
+      <div class="scan-sum" id="scanSum"></div>
+
+      <div style="font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);font-weight:600;margin-top:14px;">Cara simpan</div>
+      <div class="scan-mode">
+        <label><input type="radio" name="scanMode" value="kategori" checked onchange="renderScanSummary()"> Gabung per kategori</label>
+        <label><input type="radio" name="scanMode" value="item" onchange="renderScanSummary()"> Satu transaksi per item</label>
+      </div>
+      <div class="auth-msg err" id="scanErr2"></div>
+      <div class="modal-actions">
+        <button class="btn btn-outline" onclick="resetScanToPick()">Scan ulang</button>
+        <button class="btn btn-primary" id="btnScanSave" onclick="saveScan()">Simpan</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg" id="coverModalBg">
   <div class="modal" style="position:relative;">
     <button class="close-x" onclick="closeCoverModal()">✕</button>
@@ -2889,6 +2975,300 @@ async function resetAlokasiPeriode(){
   if(!periodKey || !confirm('Hapus pengaturan alokasi khusus periode ' + periodKeyLabel(periodKey) + '?\nPeriode ini akan kembali mengikuti alokasi periode sebelumnya.')) return;
   try { await userCol('alokasiPeriode').doc(periodKey).delete(); }
   catch(e){ alert('Gagal menghapus: ' + e.message); }
+}
+
+/* =========================================================
+   SCAN NOTA (Gemini via Firebase AI Logic)
+   - Foto diperkecil di HP, dikirim ke Gemini, hasil JSON: item + terjemahan + saran kategori
+   - Pilihan kategori user diingat di users/{uid}/scanMemory/map untuk scan berikutnya
+========================================================= */
+const SCAN_SDK_VER = '13.5.1';
+const SCAN_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash'];
+let scanAI = null;          // { getGenerativeModel, ai }
+let scanData = null;        // { toko, nomor_nota, tanggal, mata_uang, total, items:[{on, nama_asli, nama, jumlah, kategori}] }
+let scanMetode = 'cash';
+let scanMemory = null;      // { normNama: kategori }
+
+function normScanName(n){ return String(n || '').toLowerCase().replace(/[^a-z0-9\u1780-\u17ff]+/g, ' ').trim(); }
+function scanRound(v, cur){ return cur === 'USD' ? Math.round(v * 100) / 100 : Math.round(v); }
+
+async function loadScanAI(){
+  if(scanAI) return scanAI;
+  const base = 'https://www.gstatic.com/firebasejs/' + SCAN_SDK_VER + '/';
+  const appMod = await import(base + 'firebase-app.js');
+  const aiMod = await import(base + 'firebase-ai.js');
+  const existing = appMod.getApps().find(a => a.name === 'scan-nota');
+  const app = existing || appMod.initializeApp(firebaseConfig, 'scan-nota');
+  const ai = aiMod.getAI(app, { backend: new aiMod.GoogleAIBackend() });
+  scanAI = { ai, getGenerativeModel: aiMod.getGenerativeModel };
+  return scanAI;
+}
+async function loadScanMemory(){
+  if(scanMemory) return scanMemory;
+  try {
+    const d = await userCol('scanMemory').doc('map').get();
+    scanMemory = (d.exists && d.data().map) || {};
+  } catch(e){ scanMemory = {}; }
+  return scanMemory;
+}
+
+function openScanModal(){
+  resetScanToPick();
+  document.getElementById('scanModalBg').style.display = 'flex';
+  loadScanMemory();
+  loadScanAI().catch(() => {}); // siapkan lebih awal
+}
+function closeScanModal(){ document.getElementById('scanModalBg').style.display = 'none'; }
+function showScanStep(step){
+  ['Pick','Loading','Review'].forEach(x => document.getElementById('scanStep' + x).style.display = (x === step ? '' : 'none'));
+}
+function resetScanToPick(){
+  scanData = null;
+  document.getElementById('scanErr').textContent = '';
+  document.querySelectorAll('#scanStepPick input[type=file]').forEach(i => i.value = '');
+  showScanStep('Pick');
+}
+
+// Perkecil foto (maks 1600px, JPEG) supaya cepat dikirim lewat sinyal HP
+function shrinkImage(file){
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const max = 1600;
+      let w = img.naturalWidth, h = img.naturalHeight;
+      const k = Math.min(1, max / Math.max(w, h));
+      w = Math.round(w * k); h = Math.round(h * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      const dataUrl = c.toDataURL('image/jpeg', 0.85);
+      resolve({ dataUrl, base64: dataUrl.split(',')[1], mimeType: 'image/jpeg' });
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Format foto tidak didukung. Coba foto ulang dengan kamera, atau simpan sebagai JPG.')); };
+    img.src = url;
+  });
+}
+
+function buildScanPrompt(){
+  const kats = kategoriData.map(k => k.nama);
+  return `Kamu membaca foto struk/nota belanja. Struk bisa berbahasa Khmer, Inggris, Mandarin, Thai, Indonesia, dll. Mata uang bisa Riel Kamboja (KHR, ៛, R), Dolar AS (USD, $), atau Rupiah (IDR).
+Balas HANYA dengan JSON valid (tanpa teks lain, tanpa markdown) dengan format:
+{"toko": string, "nomor_nota": string, "tanggal": "YYYY-MM-DD" atau null, "mata_uang": "KHR"|"USD"|"IDR", "items": [{"nama_asli": string, "nama": string, "jumlah": number, "kategori": string}], "diskon": number, "pajak": number, "total": number}
+Aturan:
+- "nama": terjemahkan nama barang ke Bahasa Indonesia yang singkat dan natural (mis. "Tempe", "Bayam 1 ikat", "Susu UHT 1 L", "Sabun cuci piring"). Sertakan ukuran/jumlah kalau ada. Jangan biarkan dalam bahasa asli kecuali merek.
+- "nama_asli": teks asli baris itu di struk.
+- "jumlah": total harga baris itu (qty x harga, setelah diskon per-baris) sebagai angka murni tanpa simbol/pemisah ribuan; USD pakai titik desimal (mis. 2.50).
+- "kategori": pilih SATU yang paling cocok dari daftar ini: ${JSON.stringify(kats)}. Kalau tidak ada yang cocok/ragu, isi "".
+- Lewati baris subtotal, total, tunai, kembalian, kurs, nomor kasir, dsb. Diskon/pajak level nota masukkan ke "diskon"/"pajak" (0 kalau tidak ada).
+- "total": jumlah yang dibayar di nota dalam mata uang yang sama dengan item. Kalau nota mencantumkan USD dan Riel sekaligus, pakai mata uang tempat harga item ditulis.
+- "tanggal": tanggal transaksi di nota (ubah ke YYYY-MM-DD), null kalau tidak terbaca.
+- Kalau foto bukan struk belanja, balas {"items": []}.`;
+}
+function parseScanJSON(text){
+  let t = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if(a !== -1 && b !== -1) t = t.slice(a, b + 1);
+  return JSON.parse(t);
+}
+function scanErrText(e){
+  const m = String((e && (e.message || e.code)) || e);
+  if(/Failed to fetch dynamically imported module|Importing a module script failed|import/i.test(m) && !/api/i.test(m))
+    return 'Gagal memuat modul AI. Cek koneksi internet lalu coba lagi.';
+  if(/firebasevertexai|AI Logic|api-not-enabled|has not been used|SERVICE_DISABLED|PERMISSION_DENIED|403/i.test(m))
+    return 'Fitur AI belum diaktifkan di Firebase. Buka Firebase Console → project pencatatan-belanja-22697 → AI Logic → Get started → pilih "Gemini Developer API", lalu coba lagi.';
+  if(/429|quota|RESOURCE_EXHAUSTED|rate/i.test(m)) return 'Kuota AI gratis sedang habis/terlalu sering. Tunggu 1 menit lalu coba lagi.';
+  if(/network|offline/i.test(m)) return 'Tidak ada koneksi internet. Scan nota butuh internet.';
+  return 'Gagal membaca nota: ' + m;
+}
+
+async function onScanFile(input){
+  const file = input.files && input.files[0];
+  if(!file) return;
+  if(!navigator.onLine){ document.getElementById('scanErr').textContent = 'Tidak ada koneksi internet. Scan nota butuh internet.'; return; }
+  showScanStep('Loading');
+  const prev = document.getElementById('scanPreview');
+  try {
+    const img = await shrinkImage(file);
+    prev.src = img.dataUrl; prev.style.display = 'block';
+    const [{ ai, getGenerativeModel }] = await Promise.all([loadScanAI(), loadScanMemory()]);
+    let result = null, lastErr = null;
+    for(const modelName of SCAN_MODELS){
+      try {
+        const model = getGenerativeModel(ai, { model: modelName, generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } });
+        const res = await model.generateContent([buildScanPrompt(), { inlineData: { data: img.base64, mimeType: img.mimeType } }]);
+        result = parseScanJSON(res.response.text());
+        break;
+      } catch(e){
+        lastErr = e;
+        const m = String(e && e.message || e);
+        // model tidak tersedia → coba model berikutnya; error lain langsung berhenti
+        if(!/not found|404|not supported|unsupported model|is not available/i.test(m) && !(e instanceof SyntaxError)) break;
+      }
+    }
+    if(!result) throw lastErr || new Error('Tidak ada hasil');
+    if(!result.items || !result.items.length){
+      showScanStep('Pick');
+      document.getElementById('scanErr').textContent = 'Tidak ada item yang terbaca. Pastikan foto struknya jelas, lalu coba lagi.';
+      return;
+    }
+    prepareScanReview(result);
+  } catch(e){
+    console.warn('scan error', e);
+    showScanStep('Pick');
+    document.getElementById('scanErr').textContent = scanErrText(e);
+  }
+}
+
+function prepareScanReview(r){
+  const katNames = new Set(kategoriData.map(k => k.nama));
+  const mem = scanMemory || {};
+  const cur = ['KHR','USD','IDR'].includes(r.mata_uang) ? r.mata_uang : (settings.secondaryCurrency || 'KHR');
+  scanData = {
+    toko: r.toko || '', nomor_nota: r.nomor_nota || '', total: Number(r.total) || 0,
+    items: (r.items || []).map(it => {
+      const nama = String(it.nama || it.nama_asli || '').trim();
+      const remembered = mem[normScanName(nama)] || mem[normScanName(it.nama_asli)];
+      let kat = remembered && katNames.has(remembered) ? remembered : (katNames.has(it.kategori) ? it.kategori : '');
+      return { on: true, nama_asli: String(it.nama_asli || ''), nama, jumlah: scanRound(Number(it.jumlah) || 0, cur), kategori: kat };
+    }).filter(it => it.nama || it.jumlah)
+  };
+  const today = ymdLocal(new Date());
+  const tgl = /^\d{4}-\d{2}-\d{2}$/.test(r.tanggal || '') && r.tanggal <= today ? r.tanggal : today;
+  document.getElementById('scanTanggal').value = tgl;
+  document.getElementById('scanBukti').value = [r.toko, r.nomor_nota].filter(Boolean).join(' · ');
+  document.getElementById('scanCurrency').value = cur;
+  setScanMetode(scanMetode);
+  document.getElementById('scanKatAll').innerHTML = '<option value="">— pilih untuk menyamakan semua —</option>' +
+    kategoriData.map(k => `<option value="${escHtml(k.nama)}">${escHtml(k.nama)}</option>`).join('');
+  document.getElementById('scanErr2').textContent = '';
+  renderScanItems();
+  showScanStep('Review');
+}
+function setScanMetode(m){
+  scanMetode = m;
+  document.querySelectorAll('#scanMetodeToggle .toggle-opt').forEach(b => {
+    b.classList.toggle('active-cash', b.dataset.m === 'cash' && m === 'cash');
+    b.classList.toggle('active-scan', b.dataset.m === 'scan' && m === 'scan');
+  });
+}
+function setScanKatAll(v){
+  if(!v || !scanData) return;
+  scanData.items.forEach(it => { if(it.on) it.kategori = v; });
+  document.getElementById('scanKatAll').value = '';
+  renderScanItems();
+}
+function addScanItem(){
+  if(!scanData) return;
+  scanData.items.push({ on: true, nama_asli: '', nama: '', jumlah: 0, kategori: '' });
+  renderScanItems();
+  const names = document.querySelectorAll('#scanItems .si-name');
+  if(names.length) names[names.length - 1].focus();
+}
+function renderScanItems(){
+  const box = document.getElementById('scanItems');
+  const opts = kategoriData.map(k => `<option value="${escHtml(k.nama)}">${escHtml(k.nama)}</option>`).join('');
+  box.innerHTML = scanData.items.map((it, i) => `
+    <div class="scan-item ${it.on ? '' : 'off'}">
+      <input type="checkbox" ${it.on ? 'checked' : ''} onchange="scanData.items[${i}].on=this.checked;renderScanItems()" aria-label="Masukkan item">
+      <div>
+        <input class="si-name" value="${escHtml(it.nama)}" placeholder="Nama barang" oninput="scanData.items[${i}].nama=this.value">
+        ${it.nama_asli && it.nama_asli !== it.nama ? `<div class="si-orig">${escHtml(it.nama_asli)}</div>` : ''}
+      </div>
+      <input class="si-amt num-input" inputmode="decimal" autocomplete="off" value="${fmtNumInput(it.jumlah)}" oninput="scanData.items[${i}].jumlah=numVal(this);renderScanSummary()">
+      <select class="si-kat ${it.on && !it.kategori ? 'need' : ''}" onchange="scanData.items[${i}].kategori=this.value;this.classList.toggle('need',!this.value);renderScanSummary()">
+        <option value="">— pilih kategori —</option>${opts}
+      </select>
+    </div>`).join('');
+  box.querySelectorAll('.si-kat').forEach((sel, i) => { sel.value = scanData.items[i].kategori || ''; });
+  document.getElementById('scanItemCount').textContent = '· ' + scanData.items.filter(x => x.on).length + ' dari ' + scanData.items.length;
+  renderScanSummary();
+}
+function scanAdjustOn(){ const el = document.getElementById('scanAdjust'); return el ? el.checked : true; }
+function computeScanRows(){
+  const cur = document.getElementById('scanCurrency').value;
+  const items = scanData.items.filter(it => it.on && (Number(it.jumlah) || 0) > 0);
+  const sumItems = items.reduce((a, it) => a + Number(it.jumlah), 0);
+  const total = Number(scanData.total) || 0;
+  let factor = 1;
+  const diff = total > 0 ? total - sumItems : 0;
+  const allOn = scanData.items.every(it => it.on);
+  const canAdjust = total > 0 && Math.abs(diff) > (cur === 'USD' ? 0.004 : 0.5) && allOn && sumItems > 0;
+  if(canAdjust && scanAdjustOn()) factor = total / sumItems;
+  let rows = items.map(it => ({ ...it, final: scanRound(Number(it.jumlah) * factor, cur) }));
+  if(canAdjust && scanAdjustOn() && rows.length){
+    const resid = scanRound(total - rows.reduce((a, r) => a + r.final, 0), cur);
+    if(resid){ const big = rows.reduce((m, r) => r.final > m.final ? r : m, rows[0]); big.final = scanRound(big.final + resid, cur); }
+  }
+  return { cur, rows, sumItems, total, diff, canAdjust };
+}
+function renderScanSummary(){
+  if(!scanData) return;
+  const keepAdjust = scanAdjustOn();
+  const { cur, rows, sumItems, total, diff, canAdjust } = computeScanRows();
+  const mode = (document.querySelector('input[name=scanMode]:checked') || {}).value || 'kategori';
+  const nKat = new Set(rows.map(r => r.kategori).filter(Boolean)).size;
+  const finalSum = rows.reduce((a, r) => a + r.final, 0);
+  let html = `<div class="row"><span>Total item dicentang</span><strong>${fmtIn(sumItems, cur)}</strong></div>`;
+  if(total > 0) html += `<div class="row"><span>Total di nota</span><strong>${fmtIn(total, cur)}</strong></div>`;
+  if(canAdjust){
+    html += `<div class="row warn"><span>Selisih (diskon/pajak/pembulatan)</span><strong style="color:inherit;">${diff > 0 ? '+' : '−'} ${fmtIn(Math.abs(diff), cur)}</strong></div>
+      <label class="scan-opt"><input type="checkbox" id="scanAdjust" ${keepAdjust ? 'checked' : ''} onchange="renderScanSummary()"> Sesuaikan ke total nota (selisih dibagi proporsional ke tiap item)</label>`;
+  } else if(total > 0 && Math.abs(total - sumItems) > (cur === 'USD' ? 0.004 : 0.5) && !scanData.items.every(it => it.on)){
+    html += `<div class="row" style="font-size:12px;"><span>Ada item tidak dicentang, jadi total tidak disesuaikan ke nota.</span></div>`;
+  }
+  html += `<div class="row" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:8px;"><span>Akan disimpan: ${mode === 'kategori' ? nKat + ' transaksi (per kategori)' : rows.length + ' transaksi'}</span><strong>${fmtIn(finalSum, cur)}</strong></div>`;
+  document.getElementById('scanSum').innerHTML = html;
+}
+
+async function saveScan(){
+  if(!scanData || !currentUser) return;
+  const errEl = document.getElementById('scanErr2'); errEl.textContent = '';
+  const tanggal = document.getElementById('scanTanggal').value;
+  const bukti = document.getElementById('scanBukti').value.trim();
+  const { cur, rows } = computeScanRows();
+  if(!tanggal){ errEl.textContent = 'Isi tanggal dulu.'; return; }
+  if(!rows.length){ errEl.textContent = 'Tidak ada item yang dicentang dengan jumlah lebih dari 0.'; return; }
+  if(rows.some(r => !r.kategori)){ errEl.textContent = 'Pilih kategori untuk semua item yang dicentang (kotak merah).'; renderScanItems(); return; }
+  const mode = (document.querySelector('input[name=scanMode]:checked') || {}).value || 'kategori';
+  const toko = scanData.toko || bukti;
+  let entries = [];
+  if(mode === 'kategori'){
+    const g = {};
+    rows.forEach(r => { (g[r.kategori] = g[r.kategori] || []).push(r); });
+    entries = Object.keys(g).map(kat => {
+      const list = g[kat];
+      const names = list.map(r => r.nama || r.nama_asli).filter(Boolean).join(', ');
+      return { kategori: kat, jumlah: scanRound(list.reduce((a, r) => a + r.final, 0), cur),
+        deskripsi: ((toko ? toko + ': ' : '') + names).slice(0, 400) };
+    });
+  } else {
+    entries = rows.map(r => ({ kategori: r.kategori, jumlah: r.final, deskripsi: ((toko ? toko + ' – ' : '') + (r.nama || r.nama_asli)).slice(0, 400) }));
+  }
+  const batch = db.batch();
+  let firstId = null;
+  entries.forEach(en => {
+    const ref = userCol('transaksi').doc();
+    if(!firstId) firstId = ref.id;
+    batch.set(ref, {
+      tanggal, bukti, kategori: en.kategori, deskripsi: en.deskripsi, currency: cur,
+      jumlah: en.jumlah, jumlahIDR: toIDR(en.jumlah, cur), metode: scanMetode,
+      sumber: 'scan-nota', createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  });
+  // Ingat pilihan kategori per nama barang untuk scan berikutnya
+  const mem = Object.assign({}, scanMemory || {});
+  rows.forEach(r => { const k = normScanName(r.nama); if(k) mem[k] = r.kategori; const k2 = normScanName(r.nama_asli); if(k2) mem[k2] = r.kategori; });
+  const keys = Object.keys(mem); if(keys.length > 800) keys.slice(0, keys.length - 800).forEach(k => delete mem[k]);
+  scanMemory = mem;
+  batch.set(userCol('scanMemory').doc('map'), { map: mem }, { merge: false });
+  const total = entries.reduce((a, e) => a + e.jumlah, 0);
+  highlightTrxId = firstId;
+  saveWithFeedback(batch.commit(), {
+    btn: '#btnScanSave',
+    onDone: () => { closeScanModal(); renderTransaksi(); setTimeout(() => { highlightTrxId = null; }, 2500); },
+    okMsg: 'Nota disimpan: ' + entries.length + ' transaksi · ' + fmtIn(total, cur)
+  });
 }
 
 /* =========================================================
