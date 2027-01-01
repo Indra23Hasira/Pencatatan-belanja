@@ -2983,7 +2983,8 @@ async function resetAlokasiPeriode(){
    - Pilihan kategori user diingat di users/{uid}/scanMemory/map untuk scan berikutnya
 ========================================================= */
 const SCAN_SDK_VER = '13.5.1';
-const SCAN_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash'];
+const SCAN_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+let scanModelOk = null;   // model yang terakhir berhasil, dicoba duluan
 let scanAI = null;          // { getGenerativeModel, ai }
 let scanData = null;        // { toko, nomor_nota, tanggal, mata_uang, total, items:[{on, nama_asli, nama, jumlah, kategori}] }
 let scanMetode = 'cash';
@@ -3072,14 +3073,32 @@ function parseScanJSON(text){
   return JSON.parse(t);
 }
 function scanErrText(e){
-  const m = String((e && (e.message || e.code)) || e);
-  if(/Failed to fetch dynamically imported module|Importing a module script failed|import/i.test(m) && !/api/i.test(m))
-    return 'Gagal memuat modul AI. Cek koneksi internet lalu coba lagi.';
-  if(/firebasevertexai|AI Logic|api-not-enabled|has not been used|SERVICE_DISABLED|PERMISSION_DENIED|403/i.test(m))
-    return 'Fitur AI belum diaktifkan di Firebase. Buka Firebase Console → project pencatatan-belanja-22697 → AI Logic → Get started → pilih "Gemini Developer API", lalu coba lagi.';
-  if(/429|quota|RESOURCE_EXHAUSTED|rate/i.test(m)) return 'Kuota AI gratis sedang habis/terlalu sering. Tunggu 1 menit lalu coba lagi.';
-  if(/network|offline/i.test(m)) return 'Tidak ada koneksi internet. Scan nota butuh internet.';
-  return 'Gagal membaca nota: ' + m;
+  const raw = String((e && (e.message || e.code)) || e);
+  // buang URL supaya kata di alamat (firebasevertexai...) tidak salah terdeteksi
+  const m = raw.replace(/https?:\/\/\S+/g, '');
+  const st = (m.match(/\[(\d{3})/) || [])[1] || '';
+  let msg;
+  if(/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(m))
+    msg = 'Gagal memuat modul AI. Cek koneksi internet lalu coba lagi.';
+  else if(/has not been used|SERVICE_DISABLED|api-not-enabled|is disabled/i.test(m))
+    msg = 'API AI di Firebase belum aktif sepenuhnya. Kalau baru saja diaktifkan, tunggu ±5 menit lalu coba lagi.';
+  else if(/API key|API_KEY|referer|referrer/i.test(m) || (st === '403' && /key/i.test(m)))
+    msg = 'API key Firebase menolak akses AI (pembatasan API key). Perlu izin "Firebase AI Logic API" di Google Cloud Console → Credentials.';
+  else if(st === '429' || /quota|RESOURCE_EXHAUSTED/i.test(m))
+    msg = 'Kuota AI gratis sedang habis/terlalu sering. Tunggu 1 menit lalu coba lagi.';
+  else if(st === '404' || /not found|not supported/i.test(m))
+    msg = 'Model AI tidak tersedia untuk project ini.';
+  else if(st === '403' || /PERMISSION_DENIED/i.test(m))
+    msg = 'Akses AI ditolak oleh Firebase (403).';
+  else if(/Failed to fetch|NetworkError|network|offline/i.test(m))
+    msg = 'Koneksi ke layanan AI gagal. Cek internet lalu coba lagi.';
+  else msg = 'Gagal membaca nota.';
+  return { msg, detail: raw.slice(0, 400) };
+}
+function showScanErr(e){
+  const r = scanErrText(e);
+  const el = document.getElementById('scanErr');
+  el.innerHTML = escHtml(r.msg) + '<div style="margin-top:6px;font-size:11px;color:var(--ink-soft);word-break:break-word;font-family:\'IBM Plex Mono\',monospace;">Detail: ' + escHtml(r.detail) + '</div>';
 }
 
 async function onScanFile(input){
@@ -3093,17 +3112,20 @@ async function onScanFile(input){
     prev.src = img.dataUrl; prev.style.display = 'block';
     const [{ ai, getGenerativeModel }] = await Promise.all([loadScanAI(), loadScanMemory()]);
     let result = null, lastErr = null;
-    for(const modelName of SCAN_MODELS){
+    const order = scanModelOk ? [scanModelOk, ...SCAN_MODELS.filter(x => x !== scanModelOk)] : SCAN_MODELS;
+    for(const modelName of order){
       try {
         const model = getGenerativeModel(ai, { model: modelName, generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } });
         const res = await model.generateContent([buildScanPrompt(), { inlineData: { data: img.base64, mimeType: img.mimeType } }]);
         result = parseScanJSON(res.response.text());
+        scanModelOk = modelName;
         break;
       } catch(e){
         lastErr = e;
         const m = String(e && e.message || e);
         // model tidak tersedia → coba model berikutnya; error lain langsung berhenti
-        if(!/not found|404|not supported|unsupported model|is not available/i.test(m) && !(e instanceof SyntaxError)) break;
+        const mm = m.replace(/https?:\/\/\S+/g, '');
+        if(!/\[404|not found|not supported|unsupported model|is not available|\[400/i.test(mm) && !(e instanceof SyntaxError)) break;
       }
     }
     if(!result) throw lastErr || new Error('Tidak ada hasil');
@@ -3116,7 +3138,7 @@ async function onScanFile(input){
   } catch(e){
     console.warn('scan error', e);
     showScanStep('Pick');
-    document.getElementById('scanErr').textContent = scanErrText(e);
+    showScanErr(e);
   }
 }
 
