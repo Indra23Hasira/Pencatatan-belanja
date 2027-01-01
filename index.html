@@ -467,12 +467,12 @@
       </div>
       <div class="card trx-filter">
         <div class="tf-chips" id="trxDateChips">
-          <button class="tf-chip active" data-range="all" onclick="setTrxDateRange('all')">Semua</button>
+          <button class="tf-chip active" data-range="period" onclick="setTrxDateRange('period')">Periode ini</button>
           <button class="tf-chip" data-range="today" onclick="setTrxDateRange('today')">Hari ini</button>
           <button class="tf-chip" data-range="yesterday" onclick="setTrxDateRange('yesterday')">Kemarin</button>
           <button class="tf-chip" data-range="7d" onclick="setTrxDateRange('7d')">7 hari terakhir</button>
-          <button class="tf-chip" data-range="period" onclick="setTrxDateRange('period')">Periode ini</button>
           <button class="tf-chip" data-range="prevperiod" onclick="setTrxDateRange('prevperiod')">Periode lalu</button>
+          <button class="tf-chip" data-range="all" onclick="setTrxDateRange('all')">Semua</button>
         </div>
         <div class="tf-row">
           <div class="tf-field"><label for="trxDateFrom">Dari tanggal</label><input type="date" id="trxDateFrom" onchange="onTrxDateInput()"></div>
@@ -1101,6 +1101,7 @@ const DEFAULT_SETTINGS = { kursUsdKhr: 4000, kursKhrIdr: 4, kursUsdIdr: 17900, m
 let settings = Object.assign({}, DEFAULT_SETTINGS);
 let alokasiData = [];     // LAMA (global): dipakai sebagai dasar kalau belum ada alokasi per periode
 let alokasiPindahData = []; // {id, periodKey, dariId, dariNama, keId, keNama, jumlah, currency}
+let trxFilterInited = false; // filter tanggal Transaksi default ke 'Periode ini' setelah setting akun termuat
 let alokasiPeriodeData = []; // {id: periodKey e.g. '2026-12', items: {kategoriId: {kategori, jumlah, currency}}}
 let alokPeriodOffset = 0;
 let unsubs = [];
@@ -1282,6 +1283,7 @@ auth.onAuthStateChanged(user => {
       alokasiData = [];
       alokasiPeriodeData = [];
       alokasiPindahData = [];
+      trxFilterInited = false;
       settings = Object.assign({}, DEFAULT_SETTINGS);
       applyFiturAlokasi();
       lastUid = user.uid;
@@ -1309,6 +1311,7 @@ auth.onAuthStateChanged(user => {
     alokasiData = [];
     alokasiPeriodeData = [];
     alokasiPindahData = [];
+    trxFilterInited = false;
     settings = Object.assign({}, DEFAULT_SETTINGS);
     applyFiturAlokasi();
     document.getElementById('authScreen').style.display = 'flex';
@@ -2038,7 +2041,7 @@ function fillTrxFilterKategori(){
 }
 /* ---- Filter tanggal transaksi ---- */
 function ymdLocal(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
-function setTrxDateRange(kind){
+function applyTrxDateRange(kind){
   const today = new Date(); today.setHours(0,0,0,0);
   let from = '', to = '';
   if(kind === 'today'){ from = to = ymdLocal(today); }
@@ -2051,8 +2054,9 @@ function setTrxDateRange(kind){
   document.getElementById('trxDateFrom').value = from;
   document.getElementById('trxDateTo').value = to;
   markTrxChip(kind);
-  renderTransaksi();
+  trxFilterInited = true;
 }
+function setTrxDateRange(kind){ applyTrxDateRange(kind); renderTransaksi(); }
 function markTrxChip(kind){
   document.querySelectorAll('#trxDateChips .tf-chip').forEach(b => b.classList.toggle('active', b.dataset.range === kind));
 }
@@ -2066,13 +2070,10 @@ function onTrxDateInput(){
   renderTransaksi();
 }
 function resetTrxFilters(){
-  document.getElementById('trxDateFrom').value = '';
-  document.getElementById('trxDateTo').value = '';
   document.getElementById('trxSearch').value = '';
   document.getElementById('trxFilterKategori').value = '';
   document.getElementById('trxFilterMetode').value = '';
-  markTrxChip('all');
-  renderTransaksi();
+  setTrxDateRange('period');
 }
 function getFilteredTransaksi(){
   const from = document.getElementById('trxDateFrom').value;
@@ -2111,12 +2112,19 @@ function renderTrxFilterSummary(rows){
   const from = document.getElementById('trxDateFrom').value, to = document.getElementById('trxDateTo').value;
   let rangeTxt = 'Semua tanggal';
   if(from && to) rangeTxt = from === to ? fmtTglPendek(from) : fmtTglPendek(from) + ' – ' + fmtTglPendek(to);
+  const chip = document.querySelector('#trxDateChips .tf-chip.active');
+  if(chip && (chip.dataset.range === 'period' || chip.dataset.range === 'prevperiod'))
+    rangeTxt = '<strong style="font-family:inherit;">Periode ' + periodeFromOffset(chip.dataset.range === 'period' ? 0 : -1).label + '</strong> (' + rangeTxt + ')';
   el.innerHTML = `${rangeTxt} · <strong>${rows.length}</strong> transaksi · Total <strong>${fmtIn(tot, cur)}</strong>`
     + (rows.length ? ` <span style="white-space:nowrap;">(💵 ${fmtIn(cash, cur)} · 📱 ${fmtIn(scan, cur)})</span>` : '');
-  const anyFilter = from || to || document.getElementById('trxSearch').value || document.getElementById('trxFilterKategori').value || document.getElementById('trxFilterMetode').value;
+  const activeChip = document.querySelector('#trxDateChips .tf-chip.active');
+  const isDefault = activeChip && activeChip.dataset.range === 'period';
+  const anyFilter = (!isDefault && (from || to || (activeChip && activeChip.dataset.range === 'all'))) || document.getElementById('trxSearch').value || document.getElementById('trxFilterKategori').value || document.getElementById('trxFilterMetode').value;
   document.getElementById('trxFilterReset').style.display = anyFilter ? '' : 'none';
 }
 function renderTransaksi(){
+  // Default: tampilkan periode berjalan (tunggu setting akun termuat supaya tanggal mulai periodenya benar)
+  if(!trxFilterInited && (!initialLoad || initialLoad.settings)) applyTrxDateRange('period');
   fillTrxFilterKategori();
   document.getElementById('trxCountTag').textContent = '· ' + transaksiData.length + ' total';
   const rows = getFilteredTransaksi();
