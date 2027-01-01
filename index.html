@@ -1370,6 +1370,7 @@ auth.onAuthStateChanged(user => {
       alokasiPeriodeData = [];
       alokasiPindahData = [];
       trxFilterInited = false;
+      resetScanState();
       settings = Object.assign({}, DEFAULT_SETTINGS);
       applyFiturAlokasi();
       lastUid = user.uid;
@@ -1398,6 +1399,7 @@ auth.onAuthStateChanged(user => {
     alokasiPeriodeData = [];
     alokasiPindahData = [];
     trxFilterInited = false;
+    resetScanState();
     settings = Object.assign({}, DEFAULT_SETTINGS);
     applyFiturAlokasi();
     document.getElementById('authScreen').style.display = 'flex';
@@ -2999,7 +3001,8 @@ const APP_CHECK_SITE_KEY = '6LdIt1QuAAAAAEJzIo2lAQ2q-k3U-yE-7tOpch6o';
 let scanAI = null;          // { getGenerativeModel, ai }
 let scanData = null;        // { toko, nomor_nota, tanggal, mata_uang, total, items:[{on, nama_asli, nama, jumlah, kategori}] }
 let scanMetode = 'cash';
-let scanMemory = null;      // { normNama: kategori }
+let scanMemory = null;      // { normNama: kategori } — milik akun scanMemoryUid saja
+let scanMemoryUid = null;   // uid pemilik scanMemory; dicek supaya ingatan tidak bocor antar akun
 
 function normScanName(n){ return String(n || '').toLowerCase().replace(/[^a-z0-9\u1780-\u17ff]+/g, ' ').trim(); }
 function scanRound(v, cur){ return cur === 'USD' ? Math.round(v * 100) / 100 : Math.round(v); }
@@ -3024,12 +3027,23 @@ async function loadScanAI(){
   return scanAI;
 }
 async function loadScanMemory(){
-  if(scanMemory) return scanMemory;
+  const uid = currentUser && currentUser.uid;
+  if(!uid) return {};
+  if(scanMemory && scanMemoryUid === uid) return scanMemory;
+  let map = {};
   try {
     const d = await userCol('scanMemory').doc('map').get();
-    scanMemory = (d.exists && d.data().map) || {};
-  } catch(e){ scanMemory = {}; }
+    map = (d.exists && d.data().map) || {};
+  } catch(e){ map = {}; }
+  // Akun sempat berganti selama memuat → buang hasilnya, jangan dipakai akun lain
+  if(!currentUser || currentUser.uid !== uid) return {};
+  scanMemory = map; scanMemoryUid = uid;
   return scanMemory;
+}
+function resetScanState(){
+  scanMemory = null; scanMemoryUid = null; scanData = null;
+  const bg = document.getElementById('scanModalBg');
+  if(bg) bg.style.display = 'none';
 }
 
 function openScanModal(){
@@ -3167,7 +3181,7 @@ async function onScanFile(input){
 
 function prepareScanReview(r){
   const katNames = new Set(kategoriData.map(k => k.nama));
-  const mem = scanMemory || {};
+  const mem = (currentUser && scanMemoryUid === currentUser.uid && scanMemory) || {};
   const cur = ['KHR','USD','IDR'].includes(r.mata_uang) ? r.mata_uang : (settings.secondaryCurrency || 'KHR');
   scanData = {
     toko: r.toko || '', nomor_nota: r.nomor_nota || '', total: Number(r.total) || 0,
@@ -3302,10 +3316,12 @@ async function saveScan(){
     });
   });
   // Ingat pilihan kategori per nama barang untuk scan berikutnya
-  const mem = Object.assign({}, scanMemory || {});
+  const uidNow = currentUser.uid;
+  const mem = Object.assign({}, await loadScanMemory());
+  if(!currentUser || currentUser.uid !== uidNow) return;
   rows.forEach(r => { const k = normScanName(r.nama); if(k) mem[k] = r.kategori; const k2 = normScanName(r.nama_asli); if(k2) mem[k2] = r.kategori; });
   const keys = Object.keys(mem); if(keys.length > 800) keys.slice(0, keys.length - 800).forEach(k => delete mem[k]);
-  scanMemory = mem;
+  scanMemory = mem; scanMemoryUid = uidNow;
   batch.set(userCol('scanMemory').doc('map'), { map: mem }, { merge: false });
   const total = entries.reduce((a, e) => a + e.jumlah, 0);
   highlightTrxId = firstId;
