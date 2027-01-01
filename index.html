@@ -2209,8 +2209,17 @@ function renderTrxFilterSummary(rows){
   document.getElementById('trxFilterReset').style.display = anyFilter ? '' : 'none';
 }
 function renderTransaksi(){
-  // Default: tampilkan periode berjalan (tunggu setting akun termuat supaya tanggal mulai periodenya benar)
-  if(!trxFilterInited && (!initialLoad || initialLoad.settings)) applyTrxDateRange('period');
+  // Default: tampilkan periode berjalan. Tunggu setting akun termuat supaya tanggal mulai periodenya benar.
+  const settingsReady = !!(currentUser && initialLoad && initialLoad.settings);
+  if(!trxFilterInited && settingsReady) applyTrxDateRange('period');
+  // Kalau yang aktif "Periode ini"/"Periode lalu", selalu hitung ulang dari setting terbaru
+  // (mis. tanggal mulai periode diubah, atau hari sudah berganti periode).
+  const chipNow = document.querySelector('#trxDateChips .tf-chip.active');
+  if(trxFilterInited && settingsReady && chipNow && (chipNow.dataset.range === 'period' || chipNow.dataset.range === 'prevperiod')){
+    const p = periodeFromOffset(chipNow.dataset.range === 'period' ? 0 : -1);
+    document.getElementById('trxDateFrom').value = ymdLocal(p.start);
+    document.getElementById('trxDateTo').value = ymdLocal(p.end);
+  }
   fillTrxFilterKategori();
   document.getElementById('trxCountTag').textContent = '· ' + transaksiData.length + ' total';
   const rows = getFilteredTransaksi();
