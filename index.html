@@ -258,6 +258,8 @@
   .scan-item .si-amt{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:14px;text-align:right;background:var(--card);font-family:inherit;}
   .scan-item .si-kat{grid-column:2 / 4;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:13.5px;background:var(--card);}
   .scan-item .si-kat.need{border-color:var(--rust);background:#FDF3EF;}
+  .scan-pay{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:12px 12px 8px;margin:4px 0 10px;}
+  .scan-pay .field{margin-bottom:8px;}
   .scan-sum{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:12px;margin-top:14px;font-size:13px;color:var(--ink-soft);}
   .scan-sum .row{display:flex;justify-content:space-between;gap:10px;padding:2px 0;}
   .scan-sum strong{color:var(--ink);font-family:'IBM Plex Mono',monospace;}
@@ -869,7 +871,7 @@
         <div class="field"><label>Tanggal</label><input type="date" id="scanTanggal"></div>
         <div class="field"><label>Nama Toko</label><input type="text" id="scanBukti" placeholder="cth. Lucky Supermarket"></div>
         <div class="field"><label>Mata Uang Nota</label>
-          <select id="scanCurrency" onchange="renderScanSummary()">
+          <select id="scanCurrency" onchange="onScanNotaCurChange()">
             <option value="KHR">KHR (Riel)</option><option value="USD">USD</option><option value="IDR">IDR</option>
           </select></div>
         <div class="field"><label>Sumber Dana</label>
@@ -877,6 +879,17 @@
             <button type="button" class="toggle-opt active-cash" data-m="cash" onclick="setScanMetode('cash')">💵 Cash</button>
             <button type="button" class="toggle-opt" data-m="scan" onclick="setScanMetode('scan')">📱 Scan</button>
           </div></div>
+      </div>
+      <div class="scan-pay">
+        <div class="grid g2">
+          <div class="field"><label>Dibayar dengan</label>
+            <select id="scanPayCur" onchange="setScanPayCur(this.value, true)">
+              <option value="KHR">KHR (Riel)</option><option value="USD">USD</option><option value="IDR">IDR</option>
+            </select></div>
+          <div class="field" id="scanPayAmtField" style="display:none;"><label>Jumlah dibayar</label>
+            <input type="text" inputmode="decimal" autocomplete="off" class="num-input" id="scanPayAmt" oninput="scanPayEdited=true;renderScanSummary()"></div>
+        </div>
+        <div class="helper" id="scanPayInfo" style="margin-top:-4px;"></div>
       </div>
       <div class="field" style="margin-top:4px;"><label>Set semua item ke kategori</label>
         <select id="scanKatAll" onchange="setScanKatAll(this.value)"></select></div>
@@ -3033,6 +3046,7 @@ const APP_CHECK_SITE_KEY = '6LdIt1QuAAAAAEJzIo2lAQ2q-k3U-yE-7tOpch6o';
 let scanAI = null;          // { getGenerativeModel, ai }
 let scanData = null;        // { toko, nomor_nota, tanggal, mata_uang, total, items:[{on, nama_asli, nama, jumlah, kategori}] }
 let scanMetode = 'cash';
+let scanPayEdited = false;   // user mengetik sendiri jumlah dibayar
 let scanMemory = null;      // { normNama: kategori } — milik akun scanMemoryUid saja
 let scanMemoryUid = null;   // uid pemilik scanMemory; dicek supaya ingatan tidak bocor antar akun
 
@@ -3120,7 +3134,7 @@ function buildScanPrompt(){
   const kats = kategoriData.map(k => k.nama);
   return `Kamu membaca foto struk/nota belanja. Struk bisa berbahasa Khmer, Inggris, Mandarin, Thai, Indonesia, dll. Mata uang bisa Riel Kamboja (KHR, ៛, R), Dolar AS (USD, $), atau Rupiah (IDR).
 Balas HANYA dengan JSON valid (tanpa teks lain, tanpa markdown) dengan format:
-{"toko": string, "nomor_nota": string, "tanggal": "YYYY-MM-DD" atau null, "mata_uang": "KHR"|"USD"|"IDR", "items": [{"nama_asli": string, "nama": string, "jumlah": number, "kategori": string}], "diskon": number, "pajak": number, "total": number}
+{"toko": string, "nomor_nota": string, "tanggal": "YYYY-MM-DD" atau null, "mata_uang": "KHR"|"USD"|"IDR", "items": [{"nama_asli": string, "nama": string, "jumlah": number, "kategori": string}], "diskon": number, "pajak": number, "total": number, "total_lain": [{"mata_uang": "KHR"|"USD"|"IDR", "jumlah": number}], "kurs_usd_khr": number atau null}
 Aturan:
 - "nama": terjemahkan nama barang ke Bahasa Indonesia yang singkat dan natural (mis. "Tempe", "Bayam 1 ikat", "Susu UHT 1 L", "Sabun cuci piring"). Sertakan ukuran/jumlah kalau ada. Jangan biarkan dalam bahasa asli kecuali merek.
 - "nama_asli": teks asli baris itu di struk.
@@ -3128,6 +3142,8 @@ Aturan:
 - "kategori": pilih SATU yang paling cocok dari daftar ini: ${JSON.stringify(kats)}. Kalau tidak ada yang cocok/ragu, isi "".
 - Lewati baris subtotal, total, tunai, kembalian, kurs, nomor kasir, dsb. Diskon/pajak level nota masukkan ke "diskon"/"pajak" (0 kalau tidak ada).
 - "total": jumlah yang dibayar di nota dalam mata uang yang sama dengan item. Kalau nota mencantumkan USD dan Riel sekaligus, pakai mata uang tempat harga item ditulis.
+- "total_lain": kalau struk juga mencetak total dalam mata uang LAIN (mis. harga dalam USD tapi ada "Total KHR/Riel ៛143,400"), isi di sini; [] kalau tidak ada.
+- "kurs_usd_khr": kurs yang tercetak di struk (Riel per 1 USD, mis. 4100), null kalau tidak ada.
 - "tanggal": tanggal transaksi di nota (ubah ke YYYY-MM-DD), null kalau tidak terbaca.
 - Kalau foto bukan struk belanja, balas {"items": []}.`;
 }
@@ -3217,6 +3233,10 @@ function prepareScanReview(r){
   const cur = ['KHR','USD','IDR'].includes(r.mata_uang) ? r.mata_uang : (settings.secondaryCurrency || 'KHR');
   scanData = {
     toko: r.toko || '', nomor_nota: r.nomor_nota || '', total: Number(r.total) || 0,
+    alt: (Array.isArray(r.total_lain) ? r.total_lain : []).reduce((m, x) => {
+      if(x && ['KHR','USD','IDR'].includes(x.mata_uang) && Number(x.jumlah) > 0 && x.mata_uang !== cur) m[x.mata_uang] = Number(x.jumlah);
+      return m; }, {}),
+    kursUsdKhr: Number(r.kurs_usd_khr) > 0 ? Number(r.kurs_usd_khr) : null,
     items: (r.items || []).map(it => {
       const nama = String(it.nama || it.nama_asli || '').trim();
       const remembered = mem[normScanName(nama)] || mem[normScanName(it.nama_asli)];
@@ -3230,11 +3250,54 @@ function prepareScanReview(r){
   document.getElementById('scanBukti').value = r.toko || '';
   document.getElementById('scanCurrency').value = cur;
   setScanMetode(scanMetode);
+  // Default "Dibayar dengan": pilihan terakhir user, kalau belum ada = mata uang nota
+  const lastPay = ['KHR','USD','IDR'].includes(settings.scanBayarCur) ? settings.scanBayarCur : cur;
+  scanPayEdited = false;
+  document.getElementById('scanPayCur').value = lastPay;
   document.getElementById('scanKatAll').innerHTML = '<option value="">— pilih untuk menyamakan semua —</option>' +
     kategoriData.map(k => `<option value="${escHtml(k.nama)}">${escHtml(k.nama)}</option>`).join('');
   document.getElementById('scanErr2').textContent = '';
   renderScanItems();
+  setScanPayCur(lastPay, false);
   showScanStep('Review');
+}
+function scanNotaTotalNow(){
+  // total nota yang akan disimpan (dalam mata uang nota), sebelum konversi pembayaran
+  const cur = document.getElementById('scanCurrency').value;
+  const { rows } = computeScanRows(true);
+  return scanRound(rows.reduce((a, r) => a + r.final, 0), cur);
+}
+// Tebak jumlah dibayar: 1) total mata uang itu yang tercetak di struk, 2) kurs yang tercetak, 3) kurs umum aplikasi
+function guessScanPay(payCur){
+  const notaCur = document.getElementById('scanCurrency').value;
+  const notaTotal = scanNotaTotalNow();
+  const allOn = scanData.items.every(it => it.on);
+  if(allOn && scanData.alt && scanData.alt[payCur]) return { amt: scanData.alt[payCur], src: 'struk' };
+  if(scanData.kursUsdKhr && notaCur === 'USD' && payCur === 'KHR') return { amt: scanRound(notaTotal * scanData.kursUsdKhr, 'KHR'), src: 'kurs-struk' };
+  if(scanData.kursUsdKhr && notaCur === 'KHR' && payCur === 'USD') return { amt: scanRound(notaTotal / scanData.kursUsdKhr, 'USD'), src: 'kurs-struk' };
+  return { amt: scanRound(convertAmount(notaTotal, notaCur, payCur), payCur), src: 'kurs-umum' };
+}
+function setScanPayCur(payCur, fromUser){
+  if(!scanData) return;
+  if(fromUser) scanPayEdited = false;
+  const notaCur = document.getElementById('scanCurrency').value;
+  const field = document.getElementById('scanPayAmtField');
+  if(payCur === notaCur){
+    field.style.display = 'none';
+    scanData.paySrc = null;
+  } else {
+    field.style.display = '';
+    if(!scanPayEdited){
+      const g = guessScanPay(payCur);
+      setNum('scanPayAmt', g.amt);
+      scanData.paySrc = g.src;
+    }
+  }
+  renderScanSummary();
+}
+function onScanNotaCurChange(){
+  scanPayEdited = false;
+  setScanPayCur(document.getElementById('scanPayCur').value, false);
 }
 function setScanMetode(m){
   scanMetode = m;
@@ -3276,7 +3339,7 @@ function renderScanItems(){
   renderScanSummary();
 }
 function scanAdjustOn(){ const el = document.getElementById('scanAdjust'); return el ? el.checked : true; }
-function computeScanRows(){
+function computeScanRows(notaOnly){
   const cur = document.getElementById('scanCurrency').value;
   const items = scanData.items.filter(it => it.on && (Number(it.jumlah) || 0) > 0);
   const sumItems = items.reduce((a, it) => a + Number(it.jumlah), 0);
@@ -3291,13 +3354,50 @@ function computeScanRows(){
     const resid = scanRound(total - rows.reduce((a, r) => a + r.final, 0), cur);
     if(resid){ const big = rows.reduce((m, r) => r.final > m.final ? r : m, rows[0]); big.final = scanRound(big.final + resid, cur); }
   }
-  return { cur, rows, sumItems, total, diff, canAdjust };
+  // Konversi ke mata uang yang benar-benar dibayar (kurs toko = jumlah dibayar / total nota)
+  const payCur = document.getElementById('scanPayCur').value || cur;
+  let pay = null;
+  if(!notaOnly && payCur !== cur && rows.length){
+    const notaSum = rows.reduce((a, r) => a + r.final, 0);
+    const payAmt = numVal('scanPayAmt');
+    if(payAmt > 0 && notaSum > 0){
+      const rate = payAmt / notaSum;
+      rows = rows.map(r => ({ ...r, paid: scanRound(r.final * rate, payCur) }));
+      const resid = scanRound(payAmt - rows.reduce((a, r) => a + r.paid, 0), payCur);
+      if(resid){ const big = rows.reduce((m, r) => r.paid > m.paid ? r : m, rows[0]); big.paid = scanRound(big.paid + resid, payCur); }
+      pay = { cur: payCur, amt: payAmt, notaSum, rate };
+    } else {
+      pay = { cur: payCur, amt: 0, notaSum, rate: 0, missing: true };
+    }
+  }
+  return { cur, rows, sumItems, total, diff, canAdjust, pay };
+}
+function fmtKursToko(pay, notaCur){
+  // tampilkan kurs yang mudah dibaca: 1 USD = x KHR, 1 USD = x IDR, 1 KHR = x IDR
+  const pair = [notaCur, pay.cur];
+  let base = notaCur, quote = pay.cur, r = pay.rate;
+  if(pair.includes('USD') && notaCur !== 'USD'){ base = 'USD'; quote = notaCur; r = 1 / pay.rate; }
+  else if(notaCur === 'IDR' && pay.cur === 'KHR'){ base = 'KHR'; quote = 'IDR'; r = 1 / pay.rate; }
+  const shown = r >= 100 ? Math.round(r).toLocaleString('id-ID') : r.toLocaleString('id-ID', { maximumFractionDigits: 4 });
+  return '1 ' + base + ' = ' + shown + ' ' + quote;
 }
 function renderScanSummary(){
   if(!scanData) return;
+  // Jumlah dibayar ikut berubah kalau item diubah, selama user belum mengetik sendiri
+  const pcNow = document.getElementById('scanPayCur').value, ncNow = document.getElementById('scanCurrency').value;
+  if(!scanPayEdited && pcNow && pcNow !== ncNow){ const g = guessScanPay(pcNow); setNum('scanPayAmt', g.amt); scanData.paySrc = g.src; }
   const keepAdjust = scanAdjustOn();
-  const { cur, rows, sumItems, total, diff, canAdjust } = computeScanRows();
+  const { cur, rows, sumItems, total, diff, canAdjust, pay } = computeScanRows();
   const mode = (document.querySelector('input[name=scanMode]:checked') || {}).value || 'kategori';
+  const info = document.getElementById('scanPayInfo');
+  if(info){
+    if(!pay) info.innerHTML = 'Disimpan dalam ' + cur + ' sesuai harga di nota.';
+    else if(pay.missing) info.innerHTML = '<span class="alok-over">Isi jumlah yang benar-benar dibayar dalam ' + pay.cur + '.</span>';
+    else {
+      const srcTxt = scanPayEdited ? 'diisi manual' : ({ 'struk': 'terbaca dari struk', 'kurs-struk': 'dari kurs di struk', 'kurs-umum': 'perkiraan kurs umum aplikasi — ganti dengan jumlah yang benar-benar dibayar' }[scanData.paySrc] || '');
+      info.innerHTML = 'Kurs toko: <strong>' + fmtKursToko(pay, cur) + '</strong>' + (srcTxt ? ' · ' + srcTxt : '');
+    }
+  }
   const nKat = new Set(rows.map(r => r.kategori).filter(Boolean)).size;
   const finalSum = rows.reduce((a, r) => a + r.final, 0);
   let html = `<div class="row"><span>Total item dicentang</span><strong>${fmtIn(sumItems, cur)}</strong></div>`;
@@ -3308,7 +3408,8 @@ function renderScanSummary(){
   } else if(total > 0 && Math.abs(total - sumItems) > (cur === 'USD' ? 0.004 : 0.5) && !scanData.items.every(it => it.on)){
     html += `<div class="row" style="font-size:12px;"><span>Ada item tidak dicentang, jadi total tidak disesuaikan ke nota.</span></div>`;
   }
-  html += `<div class="row" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:8px;"><span>Akan disimpan: ${mode === 'kategori' ? nKat + ' transaksi (per kategori)' : rows.length + ' transaksi'}</span><strong>${fmtIn(finalSum, cur)}</strong></div>`;
+  const savedTxt = pay && !pay.missing ? fmtIn(pay.amt, pay.cur) + ' <span style="font-weight:400;color:var(--ink-soft);">(nota ' + fmtIn(finalSum, cur) + ')</span>' : fmtIn(finalSum, cur);
+  html += `<div class="row" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:8px;"><span>Akan disimpan: ${mode === 'kategori' ? nKat + ' transaksi (per kategori)' : rows.length + ' transaksi'}</span><strong>${savedTxt}</strong></div>`;
   document.getElementById('scanSum').innerHTML = html;
 }
 
@@ -3317,8 +3418,11 @@ async function saveScan(){
   const errEl = document.getElementById('scanErr2'); errEl.textContent = '';
   const tanggal = document.getElementById('scanTanggal').value;
   const bukti = document.getElementById('scanBukti').value.trim();
-  const { cur, rows } = computeScanRows();
+  const { cur, rows, pay } = computeScanRows();
   if(!tanggal){ errEl.textContent = 'Isi tanggal dulu.'; return; }
+  if(pay && pay.missing){ errEl.textContent = 'Isi jumlah yang dibayar dalam ' + pay.cur + '.'; return; }
+  const saveCur = pay ? pay.cur : cur;
+  const amtOf = r => pay ? r.paid : r.final;
   if(!rows.length){ errEl.textContent = 'Tidak ada item yang dicentang dengan jumlah lebih dari 0.'; return; }
   if(rows.some(r => !r.kategori)){ errEl.textContent = 'Pilih kategori untuk semua item yang dicentang (kotak merah).'; renderScanItems(); return; }
   const mode = (document.querySelector('input[name=scanMode]:checked') || {}).value || 'kategori';
@@ -3330,22 +3434,26 @@ async function saveScan(){
     entries = Object.keys(g).map(kat => {
       const list = g[kat];
       const names = list.map(r => r.nama || r.nama_asli).filter(Boolean).join(', ');
-      return { kategori: kat, jumlah: scanRound(list.reduce((a, r) => a + r.final, 0), cur),
+      return { kategori: kat, jumlah: scanRound(list.reduce((a, r) => a + amtOf(r), 0), saveCur),
+        notaJumlah: scanRound(list.reduce((a, r) => a + r.final, 0), cur),
         deskripsi: ((toko ? toko + ': ' : '') + names).slice(0, 400) };
     });
   } else {
-    entries = rows.map(r => ({ kategori: r.kategori, jumlah: r.final, deskripsi: ((toko ? toko + ' – ' : '') + (r.nama || r.nama_asli)).slice(0, 400) }));
+    entries = rows.map(r => ({ kategori: r.kategori, jumlah: amtOf(r), notaJumlah: r.final, deskripsi: ((toko ? toko + ' – ' : '') + (r.nama || r.nama_asli)).slice(0, 400) }));
   }
   const batch = db.batch();
   let firstId = null;
   entries.forEach(en => {
     const ref = userCol('transaksi').doc();
     if(!firstId) firstId = ref.id;
-    batch.set(ref, {
-      tanggal, bukti, kategori: en.kategori, deskripsi: en.deskripsi, currency: cur,
-      jumlah: en.jumlah, jumlahIDR: toIDR(en.jumlah, cur), metode: scanMetode,
+    const docData = {
+      tanggal, bukti, kategori: en.kategori,
+      deskripsi: pay ? (en.deskripsi + ' [nota ' + fmtIn(en.notaJumlah, cur) + ']').slice(0, 450) : en.deskripsi,
+      currency: saveCur, jumlah: en.jumlah, jumlahIDR: toIDR(en.jumlah, saveCur), metode: scanMetode,
       sumber: 'scan-nota', createdAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
+    };
+    if(pay){ docData.notaCurrency = cur; docData.notaJumlah = en.notaJumlah; docData.kursToko = pay.rate; }
+    batch.set(ref, docData);
   });
   // Ingat pilihan kategori per nama barang untuk scan berikutnya
   const uidNow = currentUser.uid;
@@ -3355,12 +3463,14 @@ async function saveScan(){
   const keys = Object.keys(mem); if(keys.length > 800) keys.slice(0, keys.length - 800).forEach(k => delete mem[k]);
   scanMemory = mem; scanMemoryUid = uidNow;
   batch.set(userCol('scanMemory').doc('map'), { map: mem }, { merge: false });
+  // Ingat pilihan "Dibayar dengan" untuk scan berikutnya
+  if(settings.scanBayarCur !== saveCur){ settings.scanBayarCur = saveCur; batch.set(userCol('settings').doc('main'), { scanBayarCur: saveCur }, { merge: true }); }
   const total = entries.reduce((a, e) => a + e.jumlah, 0);
   highlightTrxId = firstId;
   saveWithFeedback(batch.commit(), {
     btn: '#btnScanSave',
     onDone: () => { closeScanModal(); renderTransaksi(); setTimeout(() => { highlightTrxId = null; }, 2500); },
-    okMsg: 'Nota disimpan: ' + entries.length + ' transaksi · ' + fmtIn(total, cur)
+    okMsg: 'Nota disimpan: ' + entries.length + ' transaksi · ' + fmtIn(total, saveCur)
   });
 }
 
