@@ -128,6 +128,16 @@
   input[type="date"], input[type="month"]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;display:block;text-align:left;min-height:40px;}
   input[type="date"]::-webkit-date-and-time-value{text-align:left;}
   .num-input{font-variant-numeric:tabular-nums;}
+  /* iPhone/Safari otomatis zoom kalau kolom isian < 16px dan tidak zoom-out lagi → halaman bergeser.
+     Di layar sentuh/kecil semua kolom isian minimal 16px. */
+  @media (max-width:900px), (pointer:coarse){
+    input, select, textarea{font-size:16px !important;}
+  }
+  /* Jangan ada elemen yang lebih lebar dari layar (penyebab halaman bisa digeser ke samping di HP) */
+  .grid > *, .tf-row > *, .field, .tf-field{min-width:0;}
+  input, select, textarea{max-width:100%;min-width:0;box-sizing:border-box;}
+  .stat-value{overflow-wrap:anywhere;}
+  @media (max-width:700px){ .stat-value{font-size:clamp(18px, 6vw, 26px);} }
   .field input:focus, select:focus, textarea:focus{outline:2px solid var(--ledger-green);outline-offset:1px;border-color:var(--ledger-green);}
   .btn{
     display:inline-flex;align-items:center;justify-content:center;gap:8px;
@@ -211,15 +221,17 @@
     .trx-table tbody tr{
       display:grid;grid-template-columns:auto 1fr auto;
       grid-template-areas:"kat kat amt" "desc desc desc" "date met act";
+      max-width:100%;box-sizing:border-box;
       gap:6px 10px;align-items:center;
       background:var(--card);border:1px solid var(--line);border-radius:12px;
       padding:12px 14px;margin-bottom:10px;
     }
-    .trx-table tbody td{display:block;padding:0;border:none;}
+    .trx-table tbody td{display:block;padding:0;border:none;min-width:0;}
     .trx-table td[colspan]{grid-column:1 / -1;}
     .trx-table .c-kat{grid-area:kat;min-width:0;}
     .trx-table .c-kat .kat-chip{max-width:100%;white-space:normal;line-height:1.3;}
     .trx-table .c-amt{grid-area:amt;text-align:right;font-weight:700;font-size:15px;white-space:nowrap;}
+    .trx-table .c-amt span{display:block;white-space:nowrap;font-weight:400;}
     .trx-table .c-desc{grid-area:desc;font-size:14px;color:var(--ink);word-break:break-word;}
     .trx-table .c-date{grid-area:date;font-size:12px;color:var(--ink-soft);white-space:nowrap;}
     .trx-table .c-met{grid-area:met;}
@@ -331,7 +343,7 @@
   #appLoading .spinner{width:28px;height:28px;border-width:3px;}
   #appShell.is-loading #appLoading{display:flex;}
   #appShell.is-loading .container > div[id^="tab-"]{display:none !important;}
-  #toastBox{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:100;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:calc(100% - 32px);max-width:420px;}
+  #toastBox{position:fixed;left:16px;right:16px;bottom:24px;margin:0 auto;z-index:100;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;max-width:420px;}
   .toast{background:var(--ink);color:#fff;padding:12px 16px;border-radius:10px;font-size:13.5px;box-shadow:0 10px 30px -10px rgba(0,0,0,.5);opacity:0;transform:translateY(10px);transition:opacity .2s, transform .2s;width:100%;}
   .toast.show{opacity:1;transform:none;}
   .toast.ok{border-left:4px solid #5FBF8F;}
